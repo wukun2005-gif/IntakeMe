@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f2f4ef;
+  --color-surface: #ffffff;
+  --color-soft: #edf1ec;
+  --color-line: #dbe2da;
+  --color-line-strong: #c3cec3;
+  --color-ink: #13211f;
+  --color-muted: #5c6d68;
+  --color-faint: #8a9994;
+
+  --color-brand-50: #e9f5f2;
+  --color-brand-100: #cee9e3;
+  --color-brand-200: #a6d8cf;
+  --color-brand-300: #6fbfb2;
+  --color-brand-500: #158072;
+  --color-brand-600: #0e6e63;
+  --color-brand-700: #0b5850;
+  --color-brand-800: #0c463f;
+  --color-brand-900: #0c3934;
+  --color-brand-950: #0a2421;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-display:
+    ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans;
+    font-feature-settings: "cv11", "ss01";
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: #cee9e3;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+    box-shadow: 0 1px 2px rgba(16, 36, 32, 0.04);
+  }
+  .card-pad {
+    @apply p-5 sm:p-6;
+  }
+  .label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.12em] text-faint;
+  }
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:opacity-45 disabled:pointer-events-none;
+  }
+  .btn-primary {
+    @apply bg-brand-600 text-white hover:bg-brand-700;
+  }
+  .btn-secondary {
+    @apply border border-line-strong bg-surface text-ink hover:bg-soft;
+  }
+  .btn-ghost {
+    @apply text-muted hover:bg-soft hover:text-ink;
+  }
+  .btn-danger {
+    @apply bg-rose-600 text-white hover:bg-rose-700;
+  }
+  .btn-sm {
+    @apply rounded-lg px-2.5 py-1.5 text-[12px];
+  }
+  .input {
+    @apply w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-faint outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap;
+  }
+  .nav-item {
+    @apply flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-brand-100/75 transition-colors hover:bg-white/6 hover:text-white;
+  }
+  .nav-item-active {
+    @apply bg-white/10 text-white;
+  }
+  .th {
+    @apply px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-faint;
+  }
+  .td {
+    @apply px-3 py-2.5 align-top text-[13px] text-ink;
+  }
+}
+
+/* Subtle dot grid for hero panels */
+.dotgrid {
+  background-image: radial-gradient(rgba(14, 110, 99, 0.16) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Chat bubble tail-free, calm entrance */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rise {
+  animation: rise 0.22s ease-out both;
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.pulse-soft {
+  animation: pulse-soft 1.2s ease-in-out infinite;
+}
+
+/* Thin scrollbars in scroll panels */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #c3cec3 transparent;
+}
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #c3cec3;
+  border-radius: 999px;
+}

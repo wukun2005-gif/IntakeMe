@@ -1,0 +1,50 @@
+# dependencies
+node_modules/
+.devdeps/
+
+# build output
+dist/
+dist-*/
+.vite/
+
+# local / env
+.env
+.env.*
+!.env.example
+*.local
+
+# OS
+.DS_Store
+
+# project research materials kept local only (not part of the app)
+*.docx
+*.doc
+*.pdf
+*.png
+*.jpg
+!public/**/*.png
+!public/**/*.svg
+*.bak-*
+
+# agent / tooling internals
+.workbuddy/
+.workbuddy-ai/
+.wbapp_*.genie
+
+# logs
+*.log
+npm-debug.log*
+
+# local research source materials (kept out of the app repository)
+intake-me-pdd-prompt.md
+patient-intake-market-research-prompt.md
+raw ideas.txt
+.apply_translation.py
+.body.json
+.chunk_*
+.make_fig1_en.py
+.numbered.txt
+.runs.json
+.tr_*
+.translate_guide.md
+.wtexts.json

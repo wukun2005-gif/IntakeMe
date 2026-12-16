@@ -1,0 +1,1034 @@
+import type {
+  Bib,
+  FlowScenario,
+  IntakeSession,
+  Locale,
+  OnFileRecord,
+  Track,
+} from "./types";
+
+export type StepKind =
+  | "single"
+  | "multi"
+  | "grid"
+  | "text"
+  | "conversation"
+  | "date"
+  | "confirm"
+  | "bodymap"
+  | "info"
+  | "consent"
+  | "review";
+
+export interface StepOption {
+  value: string;
+  label: Bib;
+}
+
+export interface FlowStep {
+  id: string;
+  track: Track;
+  fieldKey?: string;
+  kind: StepKind;
+  prompt: Bib;
+  helper?: Bib;
+  placeholder?: Bib;
+  options?: StepOption[];
+  /** Default presentation; staff can override in the Intake builder. */
+  modality: "form" | "conversation";
+  toggleable?: boolean;
+  bank?: boolean;
+  sample?: Bib;
+  validate?: (raw: string, locale: Locale) => string | null;
+  when?: (s: IntakeSession) => boolean;
+  onFileKey?: keyof OnFileRecord;
+  section?: string;
+}
+
+export function hasAnswer(s: IntakeSession, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(s.answers, key);
+}
+
+export function answerValue(s: IntakeSession, key: string): string {
+  const v = s.answers[key]?.value;
+  if (Array.isArray(v)) return v.join(",");
+  return v ?? "";
+}
+
+export function answerList(s: IntakeSession, key: string): string[] {
+  const v = s.answers[key]?.value;
+  if (Array.isArray(v)) return v;
+  return v ? [v] : [];
+}
+
+export function selectedAny(s: IntakeSession, key: string, values: string[]): boolean {
+  const list = answerList(s, key);
+  return values.some((v) => list.includes(v));
+}
+
+/* ----------------------------- validators ----------------------------- */
+
+function validateName(raw: string, locale: Locale): string | null {
+  if (raw.trim().length < 2) {
+    return locale === "es"
+      ? "Escriba su nombre legal completo."
+      : "Please enter your full legal name.";
+  }
+  return null;
+}
+
+function validateDob(raw: string, locale: Locale): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+    return locale === "es"
+      ? "Use el formato AAAA-MM-DD."
+      : "Use the format YYYY-MM-DD.";
+  }
+  const year = Number(raw.slice(0, 4));
+  const d = new Date(raw + "T00:00:00");
+  if (Number.isNaN(d.getTime()) || year < 1900 || d.getTime() > Date.now()) {
+    return locale === "es"
+      ? "Verifique la fecha de nacimiento."
+      : "Please check the date of birth.";
+  }
+  return null;
+}
+
+function validateAddress(raw: string, locale: Locale): string | null {
+  const t = raw.trim();
+  if (t.length < 6 || !/\d/.test(t)) {
+    return locale === "es"
+      ? "Incluya el número de calle y el nombre de la calle."
+      : "Include your street number and street name.";
+  }
+  return null;
+}
+
+function validatePhone(raw: string, locale: Locale): string | null {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length !== 10) {
+    return locale === "es"
+      ? "Escriba un número de teléfono de 10 dígitos."
+      : "Enter a 10-digit phone number.";
+  }
+  return null;
+}
+
+export function isValidMemberIdFormat(raw: string): boolean {
+  return /^[A-Za-z]{3}\d{5,10}$/.test(raw.trim());
+}
+
+function validateMemberId(raw: string, locale: Locale): string | null {
+  if (!isValidMemberIdFormat(raw)) {
+    return locale === "es"
+      ? "Formato de member ID: 3 letras + 5 a 10 dígitos (ej. AET4820193)."
+      : "Member ID format: 3 letters + 5–10 digits (e.g. AET4820193).";
+  }
+  return null;
+}
+
+function validateRequiredText(min: number, en: string, es: string) {
+  return (raw: string, locale: Locale): string | null =>
+    raw.trim().length < min ? (locale === "es" ? es : en) : null;
+}
+
+/* ------------------------------ step library ------------------------------ */
+
+const ALL_STEP_LIST: FlowStep[] = [
+  /* ---------- shared / new patient ---------- */
+  {
+    id: "language",
+    track: "T1",
+    kind: "single",
+    prompt: {
+      en: "Welcome to the access center. Which language would you like to continue in?",
+      es: "Bienvenido al centro de acceso. ¿En qué idioma desea continuar?",
+    },
+    helper: {
+      en: "The rest of your intake switches immediately — nothing you already answered is lost.",
+      es: "El resto de su admisión cambia de inmediato; no se pierde nada de lo que ya respondió.",
+    },
+    options: [
+      { value: "en", label: { en: "English", es: "English" } },
+      { value: "es", label: { en: "Español", es: "Español" } },
+    ],
+    modality: "form",
+    bank: false,
+    section: "Session",
+  },
+  {
+    id: "legalName",
+    track: "T1",
+    fieldKey: "legalName",
+    kind: "text",
+    prompt: { en: "What is your full legal name?", es: "¿Cuál es su nombre legal completo?" },
+    placeholder: { en: "e.g. Maria Elena Garcia", es: "ej. María Elena García" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "Maria Elena Garcia", es: "María Elena García" },
+    validate: validateName,
+  },
+  {
+    id: "dob",
+    track: "T1",
+    fieldKey: "dob",
+    kind: "date",
+    prompt: { en: "What is your date of birth?", es: "¿Cuál es su fecha de nacimiento?" },
+    helper: {
+      en: "We use it with your name to match you to the right patient record — never to guess.",
+      es: "La usamos junto con su nombre para encontrar su expediente correcto, nunca para adivinar.",
+    },
+    modality: "form",
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "1987-04-12", es: "1987-04-12" },
+    validate: validateDob,
+  },
+  {
+    id: "address",
+    track: "T1",
+    fieldKey: "address",
+    kind: "text",
+    prompt: { en: "What is your home address?", es: "¿Cuál es su dirección de residencia?" },
+    helper: {
+      en: "Street, apartment, city, state and ZIP.",
+      es: "Calle, apartamento, ciudad, estado y código postal.",
+    },
+    placeholder: {
+      en: "e.g. 1420 SW 8th St, Apt 4, Miami, FL 33135",
+      es: "ej. 1420 SW 8th St, Apt 4, Miami, FL 33135",
+    },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: {
+      en: "1420 SW 8th St, Apt 4, Miami, FL 33135",
+      es: "1420 SW 8th St, Apt 4, Miami, FL 33135",
+    },
+    validate: validateAddress,
+  },
+  {
+    id: "phone",
+    track: "T1",
+    fieldKey: "phone",
+    kind: "text",
+    prompt: {
+      en: "What is the best phone number to reach you?",
+      es: "¿Cuál es el mejor número de teléfono para comunicarnos con usted?",
+    },
+    placeholder: { en: "(305) 555-0148", es: "(305) 555-0148" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "(305) 555-0148", es: "(305) 555-0148" },
+    validate: validatePhone,
+  },
+  {
+    id: "payer",
+    track: "T1",
+    fieldKey: "payer",
+    kind: "single",
+    prompt: {
+      en: "Which insurance plan will you use for this visit?",
+      es: "¿Qué plan de seguro usará para esta visita?",
+    },
+    options: [
+      { value: "aetna", label: { en: "Aetna PPO", es: "Aetna PPO" } },
+      {
+        value: "bcbs",
+        label: { en: "Blue Cross Blue Shield HMO", es: "Blue Cross Blue Shield HMO" },
+      },
+      { value: "uhc", label: { en: "UnitedHealthcare", es: "UnitedHealthcare" } },
+      { value: "medicaid", label: { en: "Medicaid", es: "Medicaid" } },
+      {
+        value: "selfpay",
+        label: { en: "Self-pay (no insurance)", es: "Pago propio (sin seguro)" },
+      },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Insurance",
+    when: (s) =>
+      s.scenario === "established"
+        ? answerValue(s, "confirm.insurance") === "change"
+        : true,
+  },
+  {
+    id: "memberId",
+    track: "T1",
+    fieldKey: "memberId",
+    kind: "text",
+    prompt: {
+      en: "What is your member ID?",
+      es: "¿Cuál es su número de identificación de miembro (member ID)?",
+    },
+    helper: {
+      en: "It's on the front of your insurance card. With a valid member ID we can check coverage while we talk.",
+      es: "Está en el frente de su tarjeta de seguro. Con un member ID válido podemos verificar su cobertura mientras hablamos.",
+    },
+    placeholder: { en: "e.g. AET4820193", es: "ej. AET4820193" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Insurance",
+    sample: { en: "AET4820193", es: "AET4820193" },
+    validate: validateMemberId,
+    when: (s) =>
+      s.scenario === "established"
+        ? answerValue(s, "confirm.insurance") === "change" &&
+          answerValue(s, "payer") !== "selfpay"
+        : answerValue(s, "payer") !== "selfpay",
+  },
+  {
+    id: "eligibility",
+    track: "T1",
+    kind: "review",
+    prompt: {
+      en: "Checking your coverage for the date of service",
+      es: "Verificando su cobertura para la fecha de servicio",
+    },
+    modality: "form",
+    bank: false,
+    section: "Insurance",
+    when: (s) =>
+      s.scenario === "established"
+        ? answerValue(s, "confirm.insurance") === "change" &&
+          answerValue(s, "payer") !== "selfpay"
+        : answerValue(s, "payer") !== "selfpay",
+  },
+  {
+    id: "consents",
+    track: "T4",
+    kind: "consent",
+    prompt: {
+      en: "Consents and privacy",
+      es: "Consentimientos y privacidad",
+    },
+    modality: "form",
+    bank: false,
+    section: "Consent",
+  },
+  {
+    id: "review",
+    track: "T1",
+    kind: "review",
+    prompt: { en: "Review and submit", es: "Revisar y enviar" },
+    modality: "form",
+    bank: false,
+    section: "Review",
+  },
+
+  /* ---------- clinical ---------- */
+  {
+    id: "intro",
+    track: "T2",
+    kind: "info",
+    prompt: {
+      en: "Let's prepare for your visit",
+      es: "Preparemos su visita",
+    },
+    modality: "form",
+    bank: false,
+    section: "Clinical",
+  },
+  {
+    id: "medications",
+    track: "T2",
+    fieldKey: "medications",
+    kind: "grid",
+    prompt: {
+      en: "Which medications are you currently taking? Select all that apply.",
+      es: "¿Qué medicamentos está tomando actualmente? Seleccione todos los que correspondan.",
+    },
+    helper: {
+      en: "A nurse will review this list with you. Nothing here becomes a clinical fact until a clinician confirms it.",
+      es: "Una enfermera revisará esta lista con usted. Nada aquí se convierte en un hecho clínico hasta que un clínico lo confirme.",
+    },
+    options: [
+      { value: "lisinopril", label: { en: "Lisinopril 10 mg", es: "Lisinopril 10 mg" } },
+      { value: "metformin", label: { en: "Metformin 500 mg", es: "Metformina 500 mg" } },
+      { value: "atorvastatin", label: { en: "Atorvastatin 20 mg", es: "Atorvastatina 20 mg" } },
+      { value: "albuterol", label: { en: "Albuterol inhaler", es: "Inhalador de albuterol" } },
+      { value: "levothyroxine", label: { en: "Levothyroxine 50 mcg", es: "Levotiroxina 50 mcg" } },
+      { value: "other", label: { en: "Other medication", es: "Otro medicamento" } },
+      { value: "none", label: { en: "None of these", es: "Ninguno de estos" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Medications",
+    sample: { en: "lisinopril,metformin,atorvastatin", es: "lisinopril,metformin,atorvastatin" },
+  },
+  {
+    id: "medOther",
+    track: "T2",
+    fieldKey: "medOther",
+    kind: "text",
+    prompt: {
+      en: "Type the other medication name and dose, if you know it.",
+      es: "Escriba el nombre y la dosis del otro medicamento, si la conoce.",
+    },
+    placeholder: { en: "e.g. Vitamin D 1000 IU", es: "ej. Vitamina D 1000 UI" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Medications",
+    sample: { en: "Vitamin D 1000 IU", es: "Vitamina D 1000 UI" },
+    validate: validateRequiredText(2, "Please type the medication name.", "Escriba el nombre del medicamento."),
+    when: (s) => selectedAny(s, "medications", ["other"]),
+  },
+  {
+    id: "chiefComplaint",
+    track: "T2",
+    fieldKey: "chiefComplaint",
+    kind: "conversation",
+    prompt: { en: "What brings you in today?", es: "¿Qué lo trae a la consulta hoy?" },
+    helper: {
+      en: "Tell us in your own words. We won't diagnose — your care team will review what you share.",
+      es: "Cuéntenos con sus propias palabras. No haremos un diagnóstico; su equipo de atención revisará lo que comparta.",
+    },
+    placeholder: {
+      en: "Describe how you're feeling…",
+      es: "Describa cómo se siente…",
+    },
+    modality: "conversation",
+    toggleable: true,
+    bank: true,
+    section: "Symptoms",
+    sample: {
+      en: "I've had chest tightness when I climb stairs for two weeks, and sometimes it spreads to my left arm.",
+      es: "He tenido opresión en el pecho al subir escaleras durante dos semanas y a veces se me corre al brazo izquierdo.",
+    },
+    validate: validateRequiredText(
+      4,
+      "Tell us a little more in your own words.",
+      "Cuéntenos un poco más con sus propias palabras."
+    ),
+  },
+  {
+    id: "ccDuration",
+    track: "T2",
+    fieldKey: "ccDuration",
+    kind: "single",
+    prompt: { en: "When did this start?", es: "¿Cuándo comenzó?" },
+    options: [
+      { value: "today", label: { en: "Today", es: "Hoy" } },
+      { value: "days", label: { en: "A few days ago", es: "Hace pocos días" } },
+      { value: "weeks", label: { en: "1–2 weeks ago", es: "Hace 1–2 semanas" } },
+      { value: "longer", label: { en: "More than 2 weeks ago", es: "Hace más de 2 semanas" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Symptoms",
+  },
+  {
+    id: "ccRadiation",
+    track: "T2",
+    fieldKey: "ccRadiation",
+    kind: "multi",
+    prompt: {
+      en: "Does it spread anywhere, or come with other symptoms? Select all that apply.",
+      es: "¿Se corre a otra parte o viene acompañado de otros síntomas? Seleccione todo lo que aplique.",
+    },
+    options: [
+      { value: "chest", label: { en: "Stays in the chest", es: "Solo en el pecho" } },
+      { value: "left_arm", label: { en: "Left arm", es: "Brazo izquierdo" } },
+      { value: "jaw", label: { en: "Jaw or neck", es: "Mandíbula o cuello" } },
+      { value: "back", label: { en: "Back", es: "Espalda" } },
+      { value: "breathing", label: { en: "Shortness of breath", es: "Falta de aire" } },
+      { value: "none", label: { en: "None of these", es: "Ninguno" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Symptoms",
+    sample: { en: "left_arm", es: "left_arm" },
+  },
+  {
+    id: "bodyMap",
+    track: "T2",
+    fieldKey: "bodyMap",
+    kind: "bodymap",
+    prompt: {
+      en: "Tap where you feel it most.",
+      es: "Toque dónde lo siente más.",
+    },
+    helper: {
+      en: "Optional — tap one or more areas, then continue.",
+      es: "Opcional: toque una o más zonas y luego continúe.",
+    },
+    modality: "form",
+    bank: true,
+    section: "Symptoms",
+  },
+  {
+    id: "allergies",
+    track: "T2",
+    fieldKey: "allergies",
+    kind: "grid",
+    prompt: {
+      en: "Do you have any medication or food allergies? Select all that apply.",
+      es: "¿Tiene alguna alergia a medicamentos o alimentos? Seleccione todas las que correspondan.",
+    },
+    options: [
+      { value: "nka", label: { en: "No known allergies", es: "Sin alergias conocidas" } },
+      { value: "penicillin", label: { en: "Penicillin", es: "Penicilina" } },
+      { value: "sulfa", label: { en: "Sulfa drugs", es: "Sulfas" } },
+      { value: "latex", label: { en: "Latex", es: "Látex" } },
+      { value: "other", label: { en: "Other allergy", es: "Otra alergia" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Allergies",
+    sample: { en: "nka", es: "nka" },
+  },
+  {
+    id: "allergyOther",
+    track: "T2",
+    fieldKey: "allergyOther",
+    kind: "text",
+    prompt: { en: "Type the other allergy.", es: "Escriba la otra alergia." },
+    placeholder: { en: "e.g. Shellfish", es: "ej. Mariscos" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Allergies",
+    sample: { en: "Shellfish", es: "Mariscos" },
+    validate: validateRequiredText(2, "Please type the allergy.", "Escriba la alergia."),
+    when: (s) => selectedAny(s, "allergies", ["other"]),
+  },
+  {
+    id: "clinicalReview",
+    track: "T2",
+    kind: "review",
+    prompt: {
+      en: "Review and send to your care team",
+      es: "Revisar y enviar a su equipo de atención",
+    },
+    modality: "form",
+    bank: false,
+    section: "Review",
+  },
+
+  /* ---------- established / staged ---------- */
+  {
+    id: "confirmAddress",
+    track: "T3",
+    fieldKey: "confirm.address",
+    kind: "confirm",
+    onFileKey: "address",
+    prompt: { en: "Is this still your home address?", es: "¿Sigue siendo esta su dirección de residencia?" },
+    modality: "form",
+    bank: false,
+    section: "On file",
+  },
+  {
+    id: "editAddress",
+    track: "T3",
+    fieldKey: "address",
+    kind: "text",
+    prompt: { en: "What is your new home address?", es: "¿Cuál es su nueva dirección de residencia?" },
+    placeholder: {
+      en: "Street, apartment, city, state and ZIP",
+      es: "Calle, apartamento, ciudad, estado y código postal",
+    },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: {
+      en: "8850 Coral Way, Apt 12, Miami, FL 33165",
+      es: "8850 Coral Way, Apt 12, Miami, FL 33165",
+    },
+    validate: validateAddress,
+    when: (s) => answerValue(s, "confirm.address") === "change",
+  },
+  {
+    id: "confirmPhone",
+    track: "T3",
+    fieldKey: "confirm.phone",
+    kind: "confirm",
+    onFileKey: "phone",
+    prompt: {
+      en: "Is this still the best phone number for you?",
+      es: "¿Sigue siendo este su mejor número de teléfono?",
+    },
+    modality: "form",
+    bank: false,
+    section: "On file",
+  },
+  {
+    id: "editPhone",
+    track: "T3",
+    fieldKey: "phone",
+    kind: "text",
+    prompt: { en: "What is your new phone number?", es: "¿Cuál es su nuevo número de teléfono?" },
+    placeholder: { en: "(305) 555-0148", es: "(305) 555-0148" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "(305) 555-0177", es: "(305) 555-0177" },
+    validate: validatePhone,
+    when: (s) => answerValue(s, "confirm.phone") === "change",
+  },
+  {
+    id: "confirmPharmacy",
+    track: "T3",
+    fieldKey: "confirm.pharmacy",
+    kind: "confirm",
+    onFileKey: "pharmacy",
+    prompt: {
+      en: "Is this still your preferred pharmacy?",
+      es: "¿Sigue siendo esta su farmacia preferida?",
+    },
+    modality: "form",
+    bank: false,
+    section: "On file",
+  },
+  {
+    id: "editPharmacy",
+    track: "T3",
+    fieldKey: "pharmacy",
+    kind: "text",
+    prompt: {
+      en: "Which pharmacy should we send your prescriptions to?",
+      es: "¿A qué farmacia debemos enviar sus recetas?",
+    },
+    placeholder: {
+      en: "Pharmacy name and address",
+      es: "Nombre y dirección de la farmacia",
+    },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: {
+      en: "Walgreens — 2501 SW 8th St, Miami, FL 33135",
+      es: "Walgreens — 2501 SW 8th St, Miami, FL 33135",
+    },
+    validate: validateRequiredText(4, "Tell us the pharmacy name.", "Escriba el nombre de la farmacia."),
+    when: (s) => answerValue(s, "confirm.pharmacy") === "change",
+  },
+  {
+    id: "confirmInsurance",
+    track: "T3",
+    fieldKey: "confirm.insurance",
+    kind: "confirm",
+    onFileKey: "insurance",
+    prompt: {
+      en: "Has your insurance plan changed since your last visit?",
+      es: "¿Ha cambiado su plan de seguro desde su última visita?",
+    },
+    modality: "form",
+    bank: false,
+    section: "On file",
+  },
+  {
+    id: "visitReason",
+    track: "T3",
+    fieldKey: "visitReason",
+    kind: "single",
+    prompt: {
+      en: "What is the main reason for your follow-up today?",
+      es: "¿Cuál es el motivo principal de su cita de seguimiento hoy?",
+    },
+    options: [
+      { value: "bp", label: { en: "Blood pressure check", es: "Control de presión arterial" } },
+      { value: "diabetes", label: { en: "Diabetes follow-up", es: "Seguimiento de diabetes" } },
+      { value: "refill", label: { en: "Medication refill", es: "Renovación de recetas" } },
+      { value: "symptom", label: { en: "A new symptom", es: "Un síntoma nuevo" } },
+      { value: "other", label: { en: "Something else", es: "Otra cosa" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Visit-specific",
+    sample: { en: "bp", es: "bp" },
+  },
+  {
+    id: "visitOther",
+    track: "T3",
+    fieldKey: "visitOther",
+    kind: "text",
+    prompt: { en: "Tell us the reason in a few words.", es: "Cuéntenos el motivo en pocas palabras." },
+    placeholder: { en: "e.g. Dizziness when standing up", es: "ej. Mareo al ponerse de pie" },
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Visit-specific",
+    sample: { en: "Dizziness when standing up", es: "Mareo al ponerse de pie" },
+    validate: validateRequiredText(3, "Please add a few words.", "Escriba algunas palabras."),
+    when: (s) => answerValue(s, "visitReason") === "other",
+  },
+  {
+    id: "medChanges",
+    track: "T3",
+    fieldKey: "medChanges",
+    kind: "grid",
+    prompt: {
+      en: "Any medication changes since your last visit?",
+      es: "¿Algún cambio en sus medicamentos desde su última visita?",
+    },
+    options: [
+      { value: "none", label: { en: "No changes", es: "Sin cambios" } },
+      { value: "newmed", label: { en: "Started a new medication", es: "Comencé un medicamento nuevo" } },
+      { value: "stopped", label: { en: "Stopped a medication", es: "Dejé un medicamento" } },
+      { value: "dose", label: { en: "Changed a dose", es: "Cambié una dosis" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Visit-specific",
+    sample: { en: "none", es: "none" },
+  },
+  {
+    id: "medChangeDetail",
+    track: "T3",
+    fieldKey: "medChangeDetail",
+    kind: "conversation",
+    prompt: {
+      en: "Tell us what changed with your medications.",
+      es: "Cuéntenos qué cambió con sus medicamentos.",
+    },
+    placeholder: {
+      en: "e.g. Stopped lisinopril two weeks ago because of a cough.",
+      es: "ej. Dejé el lisinopril hace dos semanas por la tos.",
+    },
+    modality: "conversation",
+    toggleable: true,
+    bank: true,
+    section: "Visit-specific",
+    sample: {
+      en: "Stopped lisinopril two weeks ago because of a cough.",
+      es: "Dejé el lisinopril hace dos semanas por la tos.",
+    },
+    validate: validateRequiredText(4, "Tell us a little more.", "Cuéntenos un poco más."),
+    when: (s) => {
+      const list = answerList(s, "medChanges");
+      return list.length > 0 && !(list.length === 1 && list[0] === "none");
+    },
+  },
+  {
+    id: "allergyChanges",
+    track: "T3",
+    fieldKey: "allergyChanges",
+    kind: "single",
+    prompt: { en: "Any new or changed allergies?", es: "¿Alguna alergia nueva o con cambios?" },
+    options: [
+      { value: "no", label: { en: "No", es: "No" } },
+      { value: "yes", label: { en: "Yes", es: "Sí" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Visit-specific",
+    sample: { en: "no", es: "no" },
+  },
+  {
+    id: "allergyDetail",
+    track: "T3",
+    fieldKey: "allergyDetail",
+    kind: "conversation",
+    prompt: {
+      en: "Tell us about the new or changed allergy.",
+      es: "Cuéntenos sobre la alergia nueva o con cambios.",
+    },
+    placeholder: {
+      en: "e.g. New rash after penicillin last month",
+      es: "ej. Sarpullido nuevo después de la penicilina el mes pasado",
+    },
+    modality: "conversation",
+    toggleable: true,
+    bank: true,
+    section: "Visit-specific",
+    sample: {
+      en: "New rash after penicillin last month",
+      es: "Sarpullido nuevo después de la penicilina el mes pasado",
+    },
+    validate: validateRequiredText(4, "Tell us a little more.", "Cuéntenos un poco más."),
+    when: (s) => answerValue(s, "allergyChanges") === "yes",
+  },
+  {
+    id: "careGap",
+    track: "T3",
+    fieldKey: "careGap",
+    kind: "single",
+    prompt: {
+      en: "Have you had a flu shot this season?",
+      es: "¿Se ha puesto la vacuna contra la gripe esta temporada?",
+    },
+    options: [
+      { value: "yes", label: { en: "Yes", es: "Sí" } },
+      { value: "no", label: { en: "No", es: "No" } },
+      { value: "unsure", label: { en: "Not sure", es: "No estoy seguro/a" } },
+    ],
+    modality: "form",
+    toggleable: true,
+    bank: true,
+    section: "Care gaps",
+    sample: { en: "yes", es: "yes" },
+  },
+  {
+    id: "estReview",
+    track: "T3",
+    kind: "review",
+    prompt: { en: "Review your updates", es: "Revise sus actualizaciones" },
+    modality: "form",
+    bank: false,
+    section: "Review",
+  },
+];
+
+export const ALL_STEPS: Record<string, FlowStep> = Object.fromEntries(
+  ALL_STEP_LIST.map((s) => [s.id, s])
+);
+
+export function getStep(id: string): FlowStep | undefined {
+  return ALL_STEPS[id];
+}
+
+export const FLOW_ORDER: Record<FlowScenario, string[]> = {
+  "new-patient": [
+    "language",
+    "legalName",
+    "dob",
+    "address",
+    "phone",
+    "payer",
+    "memberId",
+    "eligibility",
+    "consents",
+    "review",
+  ],
+  clinical: [
+    "intro",
+    "medications",
+    "medOther",
+    "chiefComplaint",
+    "ccDuration",
+    "ccRadiation",
+    "bodyMap",
+    "allergies",
+    "allergyOther",
+    "clinicalReview",
+  ],
+  established: [
+    "confirmAddress",
+    "editAddress",
+    "confirmPhone",
+    "editPhone",
+    "confirmPharmacy",
+    "editPharmacy",
+    "confirmInsurance",
+    "payer",
+    "memberId",
+    "eligibility",
+    "visitReason",
+    "visitOther",
+    "medChanges",
+    "medChangeDetail",
+    "allergyChanges",
+    "allergyDetail",
+    "careGap",
+    "estReview",
+  ],
+};
+
+export function stepApplies(session: IntakeSession, stepId: string): boolean {
+  const step = ALL_STEPS[stepId];
+  if (!step) return false;
+  if (session.scenario === "consent") return false;
+  if (!FLOW_ORDER[session.scenario].includes(stepId)) return false;
+  return step.when ? step.when(session) : true;
+}
+
+/** First applicable step after `currentId` given the session's current answers. */
+export function nextStepId(session: IntakeSession, currentId: string): string {
+  if (session.scenario === "consent") return "";
+  const order = FLOW_ORDER[session.scenario];
+  const idx = order.indexOf(currentId);
+  for (let i = idx + 1; i < order.length; i++) {
+    if (stepApplies(session, order[i])) return order[i];
+  }
+  return "";
+}
+
+/** Applicable steps from the current position, for progress + "next up". */
+export function remainingSteps(session: IntakeSession, fromStepId?: string): string[] {
+  if (session.scenario === "consent") return [];
+  const order = FLOW_ORDER[session.scenario];
+  let idx = fromStepId ? order.indexOf(fromStepId) : 0;
+  if (idx < 0) idx = 0;
+  const out: string[] = [];
+  for (let i = idx; i < order.length; i++) {
+    if (stepApplies(session, order[i])) out.push(order[i]);
+  }
+  return out;
+}
+
+export function completedStepCount(session: IntakeSession): number {
+  if (session.scenario === "consent") return 0;
+  const order = FLOW_ORDER[session.scenario];
+  const idx = order.indexOf(session.stepId);
+  if (idx <= 0) return 0;
+  let count = 0;
+  for (let i = 0; i < idx; i++) {
+    const id = order[i];
+    if (!stepApplies(session, id)) continue;
+    // steps that have been answered / passed
+    if (id === "language" || id === "eligibility" || id === "consents" || id === "review") {
+      count++;
+    } else if (hasAnswer(session, ALL_STEPS[id]?.fieldKey ?? id)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/* ------------------------------ body map ------------------------------ */
+
+export interface BodyRegion {
+  id: string;
+  label: Bib;
+  onFigure: boolean;
+}
+
+export const BODY_REGIONS: BodyRegion[] = [
+  { id: "head", label: { en: "Head", es: "Cabeza" }, onFigure: true },
+  { id: "chest", label: { en: "Chest", es: "Pecho" }, onFigure: true },
+  { id: "leftArm", label: { en: "Left arm", es: "Brazo izquierdo" }, onFigure: true },
+  { id: "rightArm", label: { en: "Right arm", es: "Brazo derecho" }, onFigure: true },
+  { id: "abdomen", label: { en: "Abdomen", es: "Abdomen" }, onFigure: true },
+  { id: "back", label: { en: "Back", es: "Espalda" }, onFigure: false },
+  { id: "jaw", label: { en: "Jaw or neck", es: "Mandíbula o cuello" }, onFigure: false },
+  { id: "legs", label: { en: "Legs", es: "Piernas" }, onFigure: false },
+];
+
+/* ------------------------------ helpers ------------------------------ */
+
+export function optionLabel(step: FlowStep, value: string, locale: Locale): string {
+  const opt = step.options?.find((o) => o.value === value);
+  return opt ? opt.label[locale] : value;
+}
+
+export function answerDisplay(
+  step: FlowStep,
+  value: string | string[],
+  locale: Locale
+): string {
+  if (step.kind === "bodymap") {
+    const ids = Array.isArray(value) ? value : [value].filter(Boolean);
+    if (ids.length === 0) return locale === "es" ? "Sin zonas marcadas" : "No areas marked";
+    return ids
+      .map((id) => {
+        const r = BODY_REGIONS.find((b) => b.id === id);
+        return r ? r.label[locale] : id;
+      })
+      .join(", ");
+  }
+  if (step.kind === "confirm") {
+    if (value === "change") return locale === "es" ? "Cambiar" : "Change";
+    return locale === "es" ? "Confirmado" : "Confirmed";
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => optionLabel(step, v, locale)).join(", ");
+  }
+  if (step.options) return optionLabel(step, value, locale);
+  return value;
+}
+
+export function fieldLabel(step: FlowStep, locale: Locale = "en"): string {
+  return step.section ?? step.id;
+}
+
+export function stepTitle(step: FlowStep, locale: Locale = "en"): string {
+  switch (step.id) {
+    case "language":
+      return locale === "es" ? "Idioma preferido" : "Preferred language";
+    case "intro":
+      return locale === "es" ? "Antes de empezar" : "Before we start";
+    case "eligibility":
+      return locale === "es" ? "Verificación de cobertura" : "Coverage verification";
+    case "consents":
+      return locale === "es" ? "Consentimientos y privacidad" : "Consents and privacy";
+    case "review":
+      return locale === "es" ? "Revisar y enviar" : "Review & submit";
+    case "clinicalReview":
+      return locale === "es" ? "Revisar y enviar" : "Review & send";
+    case "estReview":
+      return locale === "es" ? "Revisar actualizaciones" : "Review updates";
+    default:
+      return locale === "es" ? "Pregunta" : "Question";
+  }
+}
+
+/* ------------------------------ patient UI copy ------------------------------ */
+
+const UI_COPY: Record<string, Bib> = {
+  continue: { en: "Continue", es: "Continuar" },
+  submit: { en: "Submit intake", es: "Enviar admisión" },
+  submitClinical: { en: "Send to care team", es: "Enviar al equipo de atención" },
+  submitEstablished: { en: "Submit updates", es: "Enviar actualizaciones" },
+  useSample: { en: "Use sample answer", es: "Usar respuesta de ejemplo" },
+  typeAnswer: {
+    en: "Type your answer in your own words…",
+    es: "Escriba su respuesta con sus propias palabras…",
+  },
+  send: { en: "Send", es: "Enviar" },
+  stillCorrect: { en: "Still correct", es: "Sigue correcto" },
+  change: { en: "Change", es: "Cambiar" },
+  onFile: { en: "Currently on file", es: "Actualmente registrado" },
+  selectAll: { en: "Select all that apply", es: "Seleccione todo lo que aplique" },
+  selectAtLeastOne: {
+    en: "Select at least one option to continue.",
+    es: "Seleccione al menos una opción para continuar.",
+  },
+  collected: { en: "Collected so far", es: "Recopilado hasta ahora" },
+  nothingYet: {
+    en: "Nothing captured yet. Answers appear here the moment you give them.",
+    es: "Aún no hay nada capturado. Sus respuestas aparecen aquí en cuanto las da.",
+  },
+  missing: { en: "fields still missing", es: "campos aún pendientes" },
+  nextUp: { en: "Next up", es: "A continuación" },
+  language: { en: "Language", es: "Idioma" },
+  modalityForm: { en: "Form card", es: "Tarjeta de formulario" },
+  modalityChat: { en: "Conversation", es: "Conversación" },
+  switchModality: {
+    en: "The format switches with the question type — same record, same context.",
+    es: "El formato cambia según el tipo de pregunta: mismo registro, mismo contexto.",
+  },
+  pause: { en: "Save & pause", es: "Guardar y pausar" },
+  resume: { en: "Resume", es: "Reanudar" },
+  pausedTitle: { en: "Your intake is saved", es: "Su admisión está guardada" },
+  pausedBody: {
+    en: "Take your time. Come back later and you'll pick up at the exact same question — nothing is lost.",
+    es: "Tómese su tiempo. Cuando regrese, continuará en la misma pregunta; no se pierde nada.",
+  },
+  stepLabel: { en: "Step", es: "Paso" },
+  of: { en: "of", es: "de" },
+  whatWeKnow: { en: "What we already know", es: "Lo que ya sabemos" },
+  whatWeKnowBody: {
+    en: "Pulled from your record so you don't answer it again.",
+    es: "Tomado de su expediente para que no tenga que responderlo de nuevo.",
+  },
+  yourAnswers: { en: "Your answers", es: "Sus respuestas" },
+  notDiagnosis: {
+    en: "IntakeMe does not diagnose or recommend treatment.",
+    es: "IntakeMe no diagnostica ni recomienda tratamiento.",
+  },
+  youSaid: { en: "You", es: "Usted" },
+  selectOne: { en: "Select one", es: "Seleccione una" },
+  fieldRequired: { en: "Please answer this question.", es: "Por favor responda esta pregunta." },
+};
+
+export function pt(locale: Locale, key: string): string {
+  const entry = UI_COPY[key];
+  return entry ? entry[locale] : key;
+}
