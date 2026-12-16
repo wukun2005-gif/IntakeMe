@@ -518,6 +518,14 @@ export const useApp = create<AppState>()((set, get) => ({
         `271 response: active for service date · code 1 · ${res.payer} · ${res.memberId} · copay $${res.copay} · deductible remaining $${res.deductibleRemaining}`,
         now
       );
+      exceptions = resolveOpenExceptions(
+        s,
+        exceptions,
+        ["ELIG-INACTIVE", "ELIG-TIMEOUT"],
+        "Eligibility re-run: active for service date (271 code 1) — exception cleared.",
+        "IntakeMe session engine",
+        now
+      );
     } else if (res.status === "inactive") {
       pushTranscript(s, {
         role: "system",
@@ -1201,7 +1209,18 @@ export const useApp = create<AppState>()((set, get) => ({
     const prev = s.assignedTo;
     s.mode = "ai";
     s.assignedTo = undefined;
-    if (s.status === "in_progress") s.status = "handoff";
+    // Automation resumes from the current step: "handoff" means "waiting for a
+    // human", so never leave the session in that state after handing it back.
+    if (s.status === "handoff") s.status = "in_progress";
+    // If the AI takes back an eligibility step whose last check did not pass,
+    // re-run 270/271 with the current answers (e.g. a member ID corrected by
+    // staff) instead of stranding the patient on a failed result card.
+    const recheckEligibility =
+      s.stepId === "eligibility" &&
+      !!s.eligibility &&
+      s.eligibility.status !== "active" &&
+      s.eligibility.status !== "self_pay";
+    if (recheckEligibility) s.eligibility = undefined;
     pushAudit(
       s,
       "takeover",
@@ -1220,6 +1239,7 @@ export const useApp = create<AppState>()((set, get) => ({
     });
     s.updatedAt = now;
     set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
+    if (recheckEligibility) get().runEligibility(sessionId);
   },
 
   rerunEligibility: (sessionId, rawMemberId) => {
