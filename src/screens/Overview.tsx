@@ -122,7 +122,7 @@ const WALKTHROUGHS: {
   title: string;
   steps: string[];
   cta: string;
-  scenario: "new-patient" | "clinical" | "established" | "consent";
+  scenario: "new-patient" | "clinical" | "established" | "preop" | "consent";
   accent: string;
 }[] = [
   {
@@ -166,16 +166,16 @@ const WALKTHROUGHS: {
   },
   {
     n: 4,
-    title: "Pre-op, telehealth & language access in the consent center",
+    title: "Pre-op and telehealth staged intake with consent",
     steps: [
-      "Four separate consent cards with purpose, version and language",
-      "Optional telehealth consent can be declined without blocking the visit",
-      "Interpreter or accessible-format request closes gate G1 and routes to interpreter services",
-      "Change language mid-way — every card updates in place",
+      "Pre-op set: health changes in conversation, meds & allergies grids, NPO checklist + ride home",
+      "Informed consent is routed to the clinician — never captured as a checkbox",
+      "Nurse structures the pending record; clinician confirms record + informed consent → write-back",
+      "Telehealth variant: tech check + telehealth consent gate; interpreter request routes to the queue",
     ],
-    cta: "Open consent center",
-    scenario: "consent",
-    accent: "from-amber-50 to-transparent",
+    cta: "Start pre-op / telehealth intake",
+    scenario: "preop",
+    accent: "from-violet-50 to-transparent",
   },
   {
     n: 5,

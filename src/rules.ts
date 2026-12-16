@@ -173,6 +173,8 @@ export interface ConsentDef {
   version: string;
   track: Track;
   downstream: string;
+  /** Confirmed by the clinician — the automated flow never captures it as a patient checkbox. */
+  clinicianOnly?: boolean;
 }
 
 export const CONSENT_DEFS: ConsentDef[] = [
@@ -226,6 +228,21 @@ export const CONSENT_DEFS: ConsentDef[] = [
     track: "T4",
     downstream: "Telehealth eligibility · visit modality record",
   },
+  {
+    id: "informed_consent",
+    title: {
+      en: "Informed consent — anesthesia / surgery",
+      es: "Consentimiento informado — anestesia / cirugía",
+    },
+    purpose: {
+      en: "Explains the procedure, its risks, benefits and alternatives. Routed to the clinician for confirmation — the automated flow does not capture informed consent as a checkbox.",
+      es: "Explica el procedimiento, sus riesgos, beneficios y alternativas. Se envía al clínico para su confirmación; el flujo automático no captura el consentimiento informado como una casilla.",
+    },
+    version: "v2026.1",
+    track: "T4",
+    downstream: "EHR document management · clinician confirmation",
+    clinicianOnly: true,
+  },
 ];
 
 export function consentDef(id: ConsentId): ConsentDef {
@@ -237,6 +254,7 @@ export const DEFAULT_CONSENT_RULES: Record<ConsentId, boolean> = {
   npp_ack: true,
   financial_policy: true,
   telehealth: false,
+  informed_consent: false,
 };
 
 /* ------------------------------------------------------------------ */
@@ -439,5 +457,6 @@ export const SCENARIO_LABEL: Record<string, string> = {
   "new-patient": "New patient registration",
   established: "Established-patient update",
   clinical: "Clinical pre-visit intake",
+  preop: "Pre-op / telehealth staged intake",
   consent: "Consent center",
 };

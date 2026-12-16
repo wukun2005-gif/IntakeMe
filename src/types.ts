@@ -14,8 +14,8 @@ export type Verify = "V0" | "V1" | "V2" | "V3" | "V4";
 export type ActionLevel = "A0" | "A1" | "A2" | "A3";
 export type Gate = "G0" | "G1";
 export type Locale = "en" | "es";
-export type Scenario = "new-patient" | "established" | "clinical" | "consent";
-export type FlowScenario = "new-patient" | "established" | "clinical";
+export type Scenario = "new-patient" | "established" | "clinical" | "preop" | "consent";
+export type FlowScenario = "new-patient" | "established" | "clinical" | "preop";
 export type Channel = "phone" | "web" | "sms";
 export type SessionStatus =
   | "in_progress"
@@ -37,7 +37,8 @@ export type ConsentId =
   | "consent_to_treat"
   | "npp_ack"
   | "financial_policy"
-  | "telehealth";
+  | "telehealth"
+  | "informed_consent";
 
 export interface AnswerRecord {
   key: string;
@@ -125,6 +126,8 @@ export interface OnFileRecord {
   phone: string;
   pharmacy: string;
   insurance: string;
+  /** Pre-op only: the procedure date that triggered the staged intake. */
+  surgeryDate?: string;
 }
 
 export interface IntakeSession {
@@ -150,7 +153,7 @@ export interface IntakeSession {
   audit: AuditEvent[];
   writeBack?: WriteBack;
   clinical?: ClinicalRecord;
-  flags: { interpreterNeeded?: boolean; accessNeed?: boolean; redFlag?: boolean };
+  flags: { interpreterNeeded?: boolean; accessNeed?: boolean; redFlag?: boolean; identityMismatch?: boolean };
   onFile?: OnFileRecord;
   createdAt: string;
   updatedAt: string;

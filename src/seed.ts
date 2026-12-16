@@ -29,6 +29,7 @@ import {
 } from "./rules";
 import {
   buildClinicalRecord,
+  buildPreopRecord,
   createFreshSession,
   emptySession,
   initialConsents,
@@ -1074,6 +1075,78 @@ export function buildSeed(): SeedResult {
     sessions.push(s);
   }
 
+  /* --- S-2057 Alan Whitaker · pre-op (in person) · pending nurse review + informed consent routed --- */
+  {
+    const created = ago(95);
+    const updated = ago(40);
+    const s = emptySession({
+      id: "S-2057",
+      patientName: "Alan Whitaker",
+      channel: "web",
+      scenario: "preop",
+      locale: "en",
+      status: "pending_review",
+      stepId: "preopReview",
+      createdAt: created,
+      updatedAt: updated,
+      identity: { state: "V1", identifiers: ["name", "DOB"] },
+      eligibility: activeEligibility("Aetna PPO", "AET4820193", "2026-12-10T09:00:00.000Z", 25, 350, "Aetna Choice POS II"),
+      consents: initialConsents(
+        "en",
+        {
+          consent_to_treat: "signed",
+          npp_ack: "signed",
+          financial_policy: "signed",
+          telehealth: "pending",
+          informed_consent: "pending",
+        },
+        "Alan Whitaker",
+        "2026-11-12T15:02:00.000Z"
+      ),
+      onFile: {
+        address: "1830 Brickell Ave, Apt 9, Miami, FL 33129",
+        phone: "(305) 555-0121",
+        pharmacy: "CVS Pharmacy — 1200 SW 8th St, Miami, FL 33135",
+        insurance: "Aetna PPO · Active on file · verified Dec 10, 2026",
+        surgeryDate: "Dec 22, 2026",
+      },
+    });
+    addAnswers(s, [
+      ans("language", "en", "T1", "V0", "en", created, "patient", "English"),
+      ans("preopIdentity", "confirm", "T3", "V0", "en", created, "patient"),
+      ans("preopMode", "inperson", "T3", "V0", "en", updated, "patient"),
+      ans(
+        "preopHp",
+        "Nothing has changed since my last visit. No new symptoms or hospital visits.",
+        "T3",
+        "V0",
+        "en",
+        updated,
+        "patient"
+      ),
+      ans("preopMeds", ["lisinopril", "metformin"], "T3", "V0", "en", updated, "patient"),
+      ans("preopAllergies", ["nka"], "T3", "V0", "en", updated, "patient"),
+      ans("preopNpo", ["no_food", "no_drink"], "T3", "V0", "en", updated, "patient"),
+      ans("preopRide", "family", "T3", "V0", "en", updated, "patient"),
+    ]);
+    s.clinical = buildPreopRecord(s);
+    s.transcript = autoTranscript(s, [
+      {
+        role: "system",
+        text: "Pre-op intake submitted as a pending-confirmation record — not a clinical fact (T3 · V0 · A0)",
+      },
+      {
+        role: "system",
+        text: "Informed consent (anesthesia/surgical) routed to the clinician for confirmation — not captured as a patient checkbox",
+      },
+    ]);
+    auditSeed(s, "session", "IntakeMe entry", "Pre-op web link opened · triggered by surgery date Dec 22, 2026", created);
+    auditSeed(s, "answer", "IntakeMe session engine", "Pre-op set captured: health changes, medications, allergies, NPO checklist (timestamped), ride home (T3 / V0)", updated);
+    auditSeed(s, "session", "IntakeMe session engine", "Submitted as pending-confirmation record → nurse review; clinician confirms record + informed consent", updated);
+    auditSeed(s, "consent", "IntakeMe session engine", "Informed consent routed to clinician — not captured as a patient checkbox", updated);
+    sessions.push(s);
+  }
+
   /* ------------------------------------------------------------------ */
   /* Fresh interactive demo sessions                                     */
   /* ------------------------------------------------------------------ */
@@ -1081,6 +1154,7 @@ export function buildSeed(): SeedResult {
   sessions.push(createFreshSession("clinical", "S-2102"));
   sessions.push(createFreshSession("established", "S-2103"));
   sessions.push(createFreshSession("consent", "S-2104"));
+  sessions.push(createFreshSession("preop", "S-2105"));
 
   const suggestions: QualitySuggestion[] = [
     {
@@ -1126,4 +1200,5 @@ export const DEMO_IDS: Record<string, string> = {
   clinical: "S-2102",
   established: "S-2103",
   consent: "S-2104",
+  preop: "S-2105",
 };

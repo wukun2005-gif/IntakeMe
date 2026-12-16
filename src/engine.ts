@@ -210,6 +210,38 @@ export function buildClinicalRecord(session: IntakeSession): ClinicalRecord {
   };
 }
 
+/* ------------------------------ pre-op / telehealth ------------------------------ */
+
+export function buildPreopItems(session: IntakeSession): ClinicalItem[] {
+  const out: ClinicalItem[] = [];
+  const push = (key: string, label: string, withTime = false) => {
+    const a = session.answers[key];
+    if (!a) return;
+    if (Array.isArray(a.value) && a.value.length === 0) return;
+    if (!a.display) return;
+    out.push({
+      key,
+      label,
+      value: withTime ? `${a.display} · acknowledged ${fmtClock(a.at)}` : a.display,
+      verify: "V0",
+    });
+  };
+  push("preopHp", "Changes since last visit — patient's own words");
+  push("preopMeds", "Medications");
+  push("preopAllergies", "Allergies");
+  push("preopNpo", "NPO checklist (timestamped)", true);
+  push("preopRide", "Ride home arrangement");
+  return out;
+}
+
+export function buildPreopRecord(session: IntakeSession): ClinicalRecord {
+  return {
+    stage: "pending",
+    items: buildPreopItems(session),
+    redFlag: false,
+  };
+}
+
 /* ------------------------------ write-back ------------------------------ */
 
 export const FIELD_LABELS: Record<string, string> = {
@@ -235,6 +267,16 @@ export const FIELD_LABELS: Record<string, string> = {
   allergyChanges: "Allergy changes",
   allergyDetail: "Allergy detail",
   careGap: "Flu shot this season",
+  preopIdentity: "Identity confirmation",
+  preopMode: "Visit type",
+  preopHp: "Changes since last visit",
+  preopMeds: "Medications",
+  preopAllergies: "Allergies",
+  preopNpo: "NPO checklist",
+  preopRide: "Ride home arrangement",
+  preopEmergencyAddress: "Emergency address",
+  preopTech: "Video technology check",
+  preopPrivacy: "Private place for the visit",
 };
 
 export function fieldLabelForKey(key: string): string {
@@ -254,6 +296,23 @@ export function writeBackFieldLabels(session: IntakeSession): string[] {
   if (session.scenario === "clinical") {
     const items = session.clinical?.items ?? buildClinicalItems(session);
     return items.map((it) => `${it.label}: ${it.value}`);
+  }
+  if (session.scenario === "preop") {
+    const items = session.clinical
+      ? session.clinical.items.map((it) => `${it.label}: ${it.value}`)
+      : session.order
+          .filter((k) => !k.startsWith("confirm.") && k !== "language")
+          .filter((k) => session.answers[k])
+          .map((k) => `${fieldLabelForKey(k)}: ${session.answers[k].display}`);
+    const signed = session.consents
+      .filter((c) => c.decision === "signed" && (c.id === "informed_consent" || c.id === "telehealth"))
+      .map((c) => {
+        const def = consentDef(c.id);
+        return c.id === "informed_consent"
+          ? `${def.title.en}: confirmed by clinician · ${c.version} · ${c.locale}`
+          : `${def.title.en}: signed · ${c.version} · ${c.locale}`;
+      });
+    return [...items, ...signed];
   }
   const keys = session.order.filter((k) => !k.startsWith("confirm."));
   return keys
@@ -293,6 +352,22 @@ export function triggersFor(session: IntakeSession): string[] {
     if (session.consents.some((c) => c.id === "telehealth" && c.decision === "signed")) {
       out.push("Telehealth — consent on file");
     }
+    return out;
+  }
+  if (session.scenario === "preop") {
+    if (session.answers.preopMode?.value === "telehealth") {
+      const out = ["Front desk queue — telehealth check-in complete"];
+      if (session.consents.some((c) => c.id === "telehealth" && c.decision === "signed")) {
+        out.push("Telehealth — consent on file");
+      }
+      out.push("Billing pre-check — staged intake confirmed");
+      return out;
+    }
+    const out = ["Pre-op / surgery queue — pre-op set confirmed"];
+    if (session.consents.some((c) => c.id === "informed_consent" && c.decision === "signed")) {
+      out.push("EHR documents — informed consent confirmed by clinician");
+    }
+    out.push("Front desk queue — staged intake confirmed");
     return out;
   }
   return [];
@@ -440,6 +515,51 @@ export function createFreshSession(
         phone: "(305) 555-0182",
         pharmacy: "CVS Pharmacy — 1200 SW 8th St, Miami, FL 33135",
         insurance: "Aetna PPO · Activo en archivo · verificado el 12 de nov",
+      },
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      audit,
+    });
+  }
+
+  if (scenario === "preop") {
+    return emptySession({
+      id,
+      patientName: "Nora Bennett",
+      channel: "web",
+      scenario,
+      locale: "en",
+      stepId: "preopIntro",
+      identity: { state: "V1", identifiers: ["name", "DOB"] },
+      eligibility: {
+        status: "active",
+        code: "1",
+        payer: "Aetna PPO",
+        plan: "Aetna Choice POS II",
+        checkedAt: "2026-12-10T09:00:00.000Z",
+        serviceDate: SERVICE_DATE_LABEL,
+        memberId: "AET4820193",
+        copay: 25,
+        deductibleRemaining: 350,
+      },
+      consents: initialConsents(
+        "en",
+        {
+          consent_to_treat: "signed",
+          npp_ack: "signed",
+          financial_policy: "signed",
+          telehealth: "pending",
+          informed_consent: "pending",
+        },
+        "Nora Bennett",
+        "2026-11-12T15:02:00.000Z"
+      ),
+      onFile: {
+        address: "1420 SW 8th St, Apt 4, Miami, FL 33135",
+        phone: "(305) 555-0148",
+        pharmacy: "CVS Pharmacy — 1200 SW 8th St, Miami, FL 33135",
+        insurance: "Aetna PPO · Active on file · verified Dec 10, 2026",
+        surgeryDate: "Dec 22, 2026",
       },
       createdAt: nowIso,
       updatedAt: nowIso,

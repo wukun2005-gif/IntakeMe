@@ -237,6 +237,15 @@ function stampFor(s: IntakeSession): { track: Track; verify: Verify; note: strin
       note: "Clinical intake",
     };
   }
+  if (s.scenario === "preop") {
+    const stage = s.clinical?.stage;
+    const note = "Pre-op / telehealth staged intake";
+    if (stage === "confirmed") return { track: "T3", verify: "V4", note };
+    if (stage === "structured") return { track: "T3", verify: "V3", note };
+    if (s.status === "staged" || s.status === "written") return { track: "T3", verify: "V3", note };
+    if (s.eligibility?.status === "active") return { track: "T3", verify: "V2", note };
+    return { track: "T3", verify: "V0", note };
+  }
   if (s.scenario === "established") {
     if (s.status === "staged" || s.status === "written") return { track: "T3", verify: "V3", note: "Staged / visit-specific" };
     if (s.eligibility?.status === "active") return { track: "T3", verify: "V2", note: "Staged / visit-specific" };
@@ -379,6 +388,24 @@ function SessionDetail({ session }: { session: IntakeSession }) {
           <Chip className="bg-white text-muted ring-line" title="Prior authorization is asynchronous: submit, flag gaps, track status — never promise approval or payment">
             PA status · not requested / tracked only
           </Chip>
+          {session.scenario === "preop" && (() => {
+            const ic = session.consents.find((c) => c.id === "informed_consent");
+            const confirmed = ic?.decision === "signed";
+            return (
+              <Chip
+                className={
+                  confirmed
+                    ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                    : "bg-violet-50 text-violet-700 ring-violet-200"
+                }
+                title="Informed consent is never a patient checkbox — it is routed to the clinician for confirmation."
+              >
+                {confirmed
+                  ? "Informed consent · clinician-confirmed"
+                  : "Informed consent · routed to clinician"}
+              </Chip>
+            );
+          })()}
           {(session.status === "staged" || written) && (
             <Chip className="bg-emerald-50 text-emerald-700 ring-emerald-200">
               Write-back ·{" "}
@@ -547,28 +574,43 @@ function NextAction({
     );
   }
 
-  /* Clinical workflow */
-  if (session.scenario === "clinical" && session.clinical) {
+  /* Clinical / pre-op confirmation workflow */
+  if ((session.scenario === "clinical" || session.scenario === "preop") && session.clinical) {
     const stage = session.clinical.stage;
+    const isPreop = session.scenario === "preop";
     if (session.status === "pending_review" || stage !== "pending") {
       return (
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="label mb-1">Clinical confirmation workflow · T2</div>
+              <div className="label mb-1">
+                {isPreop ? "Pre-op confirmation workflow · T3 + T4" : "Clinical confirmation workflow · T2"}
+              </div>
               <div className="text-[14.5px] font-semibold text-ink">
                 {stage === "pending"
-                  ? "Pending-confirmation record — not a clinical fact"
+                  ? isPreop
+                    ? "Pending-confirmation pre-op record — nurse review next; informed consent routed to clinician"
+                    : "Pending-confirmation record — not a clinical fact"
                   : stage === "structured"
-                    ? "Structured by MA/nurse (V3 · A2) — clinician confirmation required"
-                    : "Clinician confirmed (V4 · A3) — write-back staged"}
+                    ? isPreop
+                      ? "Nurse structured the pre-op record (V3 · A2) — clinician confirms the record and informed consent"
+                      : "Structured by MA/nurse (V3 · A2) — clinician confirmation required"
+                    : isPreop
+                      ? "Clinician confirmed the pre-op record and informed consent (V4 · A3) — write-back staged"
+                      : "Clinician confirmed (V4 · A3) — write-back staged"}
               </div>
               <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">
                 {stage === "pending"
-                  ? "Patient-reported answers stay labelled patient-reported (V0 · A0). No diagnosis, no auto-triage. A red flag is surfaced to the clinical queue for human review only."
+                  ? isPreop
+                    ? "Pre-op answers stay labelled patient-reported (V0 · A0). Informed consent for anesthesia/surgery is routed to the clinician — the automated flow never captures it as a checkbox."
+                    : "Patient-reported answers stay labelled patient-reported (V0 · A0). No diagnosis, no auto-triage. A red flag is surfaced to the clinical queue for human review only."
                   : stage === "structured"
-                    ? "The MA/nurse structured the record for review. It is still not a clinical fact until a clinician confirms or edits each item."
-                    : `Write-back ${session.writeBack?.auditId ?? ""} is staged. Confirm to commit the clinical prep summary and notify the rooming queue.`}
+                    ? isPreop
+                      ? "The nurse structured the pre-op set for review. The record is not confirmed and informed consent is not signed until a clinician confirms both."
+                      : "The MA/nurse structured the record for review. It is still not a clinical fact until a clinician confirms or edits each item."
+                    : `Write-back ${session.writeBack?.auditId ?? ""} is staged. Confirm to commit the ${
+                        isPreop ? "pre-op summary, confirmed informed consent" : "clinical prep summary"
+                      } and notify the ${isPreop ? "pre-op" : "rooming"} queue.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -579,7 +621,10 @@ function NextAction({
               )}
               {stage === "structured" && (
                 <button className="btn-primary" onClick={onAdvanceClinical}>
-                  <Stethoscope className="h-4 w-4" /> Clinician: confirm record (V4 · A3)
+                  <Stethoscope className="h-4 w-4" />{" "}
+                  {isPreop
+                    ? "Clinician: confirm record & informed consent (V4 · A3)"
+                    : "Clinician: confirm record (V4 · A3)"}
                 </button>
               )}
               {stage === "confirmed" && (
@@ -602,7 +647,14 @@ function NextAction({
                       : "border-line bg-soft/40 text-faint"
                 )}
               >
-                {i + 1}. {st === "pending" ? "Submitted (V0 · A0)" : st === "structured" ? "MA/nurse structures (V3 · A2)" : "Clinician confirms (V4 · A3)"}
+                {i + 1}.{" "}
+                {st === "pending"
+                  ? "Submitted (V0 · A0)"
+                  : st === "structured"
+                    ? "MA/nurse structures (V3 · A2)"
+                    : isPreop
+                      ? "Clinician confirms record + informed consent (V4 · A3)"
+                      : "Clinician confirms (V4 · A3)"}
               </div>
             ))}
           </div>
@@ -1011,10 +1063,20 @@ function FieldsTab({
                         ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
                         : d === "declined"
                           ? "bg-rose-50 text-rose-700 ring-rose-200"
-                          : "bg-slate-100 text-slate-600 ring-slate-200"
+                          : def.clinicianOnly
+                            ? "bg-violet-50 text-violet-700 ring-violet-200"
+                            : "bg-slate-100 text-slate-600 ring-slate-200"
                     }
                   >
-                    {d === "signed" ? "Signed" : d === "declined" ? "Declined" : "Pending"}
+                    {def.clinicianOnly
+                      ? d === "signed"
+                        ? "Clinician-confirmed"
+                        : "Routed to clinician"
+                      : d === "signed"
+                        ? "Signed"
+                        : d === "declined"
+                          ? "Declined"
+                          : "Pending"}
                   </Chip>
                 </div>
               );

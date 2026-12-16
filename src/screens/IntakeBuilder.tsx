@@ -43,6 +43,7 @@ const TEMPLATE_POOL: {
   prompt: string;
   modality: string;
   note: string;
+  wired?: boolean;
 }[] = [
   {
     id: "emergencyContact",
@@ -66,7 +67,8 @@ const TEMPLATE_POOL: {
     scenarios: "Pre-op / ASC",
     prompt: "Confirm you will not eat or drink after midnight (NPO).",
     modality: "Checklist with timestamp",
-    note: "Staged track — unlocks after Phase 5–6 gates",
+    note: "Wired into the Pre-op / telehealth demo flow (preopNpo)",
+    wired: true,
   },
   {
     id: "rideArrangement",
@@ -74,7 +76,8 @@ const TEMPLATE_POOL: {
     scenarios: "Pre-op / ASC",
     prompt: "Who will drive you home after the procedure?",
     modality: "Form card",
-    note: "Staged track — unlocks after Phase 5–6 gates",
+    note: "Wired into the Pre-op / telehealth demo flow (preopRide)",
+    wired: true,
   },
   {
     id: "telehealthTech",
@@ -82,7 +85,8 @@ const TEMPLATE_POOL: {
     scenarios: "Telehealth",
     prompt: "Can you join a video visit with a phone, tablet or computer?",
     modality: "Single select",
-    note: "Paired with telehealth consent gate on T4",
+    note: "Wired into the Pre-op / telehealth demo flow (preopTech) — paired with the telehealth consent gate on T4",
+    wired: true,
   },
   {
     id: "interpreterNeed",
@@ -98,6 +102,7 @@ export default function IntakeBuilder() {
   const overrides = useApp((s) => s.modalityOverrides);
   const setModalityOverride = useApp((s) => s.setModalityOverride);
   const setScreen = useApp((s) => s.setScreen);
+  const openPatientDemo = useApp((s) => s.openPatientDemo);
   const [scenarioFilter, setScenarioFilter] = useState<"all" | FlowScenario>("all");
   const [query, setQuery] = useState("");
 
@@ -159,10 +164,11 @@ export default function IntakeBuilder() {
       <div className="mb-4">
         <Banner tone="info" icon={<Info className="h-4 w-4" />}>
           <strong className="font-semibold">Scope note (PDD §8).</strong> The POC runs on the administrative track
-          (T1) plus consent gates. Clinical (T2) and staged (T3) questions are configured here as templates, but their
-          live rollout is gated on the Phase 5–6 write-back, audit and confirmation gates. Modality overrides made here
-          apply immediately to the interactive demo so you can see the same session switch between form cards and
-          conversation without losing context.
+          (T1) plus consent gates. Clinical (T2) and staged / pre-op (T3) questions are configured here and available
+          in the interactive demo (see the Pre-op / telehealth flow); their production rollout is gated on the Phase
+          5–6 write-back, audit and confirmation gates. Modality overrides made here apply immediately to the
+          interactive demo so you can see the same session switch between form cards and conversation without losing
+          context.
         </Banner>
       </div>
 
@@ -279,8 +285,9 @@ export default function IntakeBuilder() {
           <div>
             <h2 className="text-[16px] font-semibold text-ink">Template pool · pre-op, telehealth & extras</h2>
             <p className="mt-0.5 text-[12.5px] text-muted">
-              Ready-made questions not wired into the live demo flow. Adding one is a configuration change per
-              customer — no code — once the track's gates are signed off.
+              Ready-made questions. The pre-op / telehealth items are wired into the live Pre-op / telehealth demo
+              flow; the rest are added as a configuration change per customer — no code — once the track's gates are
+              signed off.
             </p>
           </div>
           <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
@@ -305,11 +312,17 @@ export default function IntakeBuilder() {
                 <div>{tpl.note}</div>
               </div>
               <button
-                disabled
-                className="btn-secondary btn-sm mt-3 w-full opacity-60"
-                title="Template pool only in this prototype — enable per customer after gates"
+                disabled={!tpl.wired}
+                onClick={() => tpl.wired && openPatientDemo("preop", true)}
+                className={cx("btn-secondary btn-sm mt-3 w-full", !tpl.wired && "opacity-60")}
+                title={
+                  tpl.wired
+                    ? "Open the Pre-op / telehealth demo flow"
+                    : "Template pool only in this prototype — enable per customer after gates"
+                }
               >
-                <Plus className="h-3.5 w-3.5" /> Add to packet (gated)
+                <Plus className="h-3.5 w-3.5" />{" "}
+                {tpl.wired ? "Open in Pre-op / telehealth demo" : "Add to packet (gated)"}
               </button>
             </div>
           ))}

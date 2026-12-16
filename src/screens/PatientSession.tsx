@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BadgeCheck,
   Bot,
+  CalendarClock,
   Check,
   CheckCircle2,
   CircleAlert,
@@ -59,6 +60,7 @@ const SCENARIO_TABS: { id: FlowScenario; label: string; icon: typeof Phone }[] =
   { id: "new-patient", label: "New patient call", icon: Phone },
   { id: "clinical", label: "Clinical pre-visit", icon: Stethoscope },
   { id: "established", label: "Established SMS update", icon: MessageSquare },
+  { id: "preop", label: "Pre-op / telehealth", icon: CalendarClock },
 ];
 
 export default function PatientSession() {
@@ -308,10 +310,17 @@ function StepRenderer({ session }: { session: IntakeSession }) {
     );
   }
 
-  if (step.id === "intro") return <IntroStep session={session} />;
+  if (step.id === "intro" || step.id === "preopIntro") return <IntroStep session={session} />;
   if (step.id === "eligibility") return <EligibilityStep session={session} />;
   if (step.id === "consents") return <ConsentsStep session={session} />;
-  if (step.id === "review" || step.id === "clinicalReview" || step.id === "estReview")
+  if (step.id === "preopConsent") return <PreopConsentStep session={session} />;
+  if (step.id === "preopTelehealthConsent") return <PreopTelehealthConsentStep session={session} />;
+  if (
+    step.id === "review" ||
+    step.id === "clinicalReview" ||
+    step.id === "estReview" ||
+    step.id === "preopReview"
+  )
     return <ReviewStep session={session} />;
 
   const modality = resolveModality(step, overrides);
@@ -992,21 +1001,41 @@ function IntroStep({ session }: { session: IntakeSession }) {
   const continueStep = useApp((s) => s.continueStep);
   const locale = session.locale;
   const t = (en: string, es: string) => (locale === "es" ? es : en);
+  const isPreop = session.scenario === "preop";
 
   return (
     <Card>
       <div className="mb-2 flex items-center gap-2">
-        <TrackChip track="T2" />
-        <Chip className="bg-white text-muted ring-line">{t("About 2 minutes", "Aproximadamente 2 minutos")}</Chip>
+        <TrackChip track={isPreop ? "T3" : "T2"} />
+        <Chip className="bg-white text-muted ring-line">
+          {isPreop
+            ? t("Triggered by your surgery date", "Activado por su fecha de cirugía")
+            : t("About 2 minutes", "Aproximadamente 2 minutos")}
+        </Chip>
+        {isPreop && session.onFile?.surgeryDate && (
+          <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
+            {t("Procedure", "Procedimiento")} · {session.onFile.surgeryDate}
+          </Chip>
+        )}
       </div>
       <h2 className="text-[22px] font-semibold leading-snug tracking-[-0.01em] text-ink">
-        {t("Let's prepare for your visit", "Preparemos su visita")}
+        {isPreop
+          ? t(
+              `Pre-op check-in for your procedure${session.onFile?.surgeryDate ? ` on ${session.onFile.surgeryDate}` : ""}`,
+              `Registro preoperatorio para su procedimiento${session.onFile?.surgeryDate ? ` del ${session.onFile.surgeryDate}` : ""}`
+            )
+          : t("Let's prepare for your visit", "Preparemos su visita")}
       </h2>
       <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-muted">
-        {t(
-          "We'll ask about your medicines, what brings you in, and allergies. Lists use form controls; open questions use conversation. You can switch language, pause, or change how a question is asked at any time.",
-          "Le preguntaremos sobre sus medicamentos, el motivo de su visita y sus alergias. Las listas usan formularios; las preguntas abiertas usan conversación. Puede cambiar el idioma, pausar o cambiar el formato en cualquier momento."
-        )}
+        {isPreop
+          ? t(
+              "This staged intake runs days before surgery. We'll ask about changes since your last visit, medications and allergies, then the pre-op checklist (NPO and ride home) — or, for a telehealth visit, the telehealth check-in and consent. A nurse reviews your answers, and a clinician confirms your informed consent.",
+              "Este registro escalonado se realiza días antes de la cirugía. Le preguntaremos sobre cambios desde su última visita, medicamentos y alergias, y luego la lista preoperatoria (NPO y transporte a casa) o, para una visita de telesalud, el registro de telesalud y su consentimiento. Una enfermera revisa sus respuestas y un clínico confirma su consentimiento informado."
+            )
+          : t(
+              "We'll ask about your medicines, what brings you in, and allergies. Lists use form controls; open questions use conversation. You can switch language, pause, or change how a question is asked at any time.",
+              "Le preguntaremos sobre sus medicamentos, el motivo de su visita y sus alergias. Las listas usan formularios; las preguntas abiertas usan conversación. Puede cambiar el idioma, pausar o cambiar el formato en cualquier momento."
+            )}
       </p>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -1016,9 +1045,22 @@ function IntroStep({ session }: { session: IntakeSession }) {
             <li className="flex items-start gap-2">
               <UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
               <span>
-                {session.patientName} · {t("DOB", "fecha de nacimiento")} Mar 14, 1979
+                {session.patientName}
+                {!isPreop && (
+                  <>
+                    {" "}· {t("DOB", "fecha de nacimiento")} Mar 14, 1979
+                  </>
+                )}
               </span>
             </li>
+            {isPreop && session.onFile?.surgeryDate && (
+              <li className="flex items-start gap-2">
+                <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
+                <span>
+                  {t("Procedure date", "Fecha del procedimiento")}: {session.onFile.surgeryDate}
+                </span>
+              </li>
+            )}
             <li className="flex items-start gap-2">
               <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
               <span>{session.onFile?.address}</span>
@@ -1042,12 +1084,32 @@ function IntroStep({ session }: { session: IntakeSession }) {
         </div>
 
         <div className="space-y-3">
-          {[
-            t("Form grid for medications and allergies; conversation for your own words.", "Cuadrícula para medicamentos y alergias; conversación para sus propias palabras."),
-            t("Every answer appears in “Collected so far” the moment you give it.", "Cada respuesta aparece en «Recopilado hasta ahora» en cuanto la da."),
-            t("Your answers are a pending-confirmation record — not a diagnosis. A nurse or clinician confirms each item before it becomes part of your record.", "Sus respuestas son un registro pendiente de confirmación, no un diagnóstico. Una enfermera o un clínico confirma cada elemento antes de que forme parte de su expediente."),
-            t("If this feels like an emergency, call 911 now.", "Si esto parece una emergencia, llame al 911 ahora."),
-          ].map((line, i) => (
+          {(isPreop
+            ? [
+                t(
+                  "Checklist form for the NPO and ride-home items; conversation for changes since your last visit.",
+                  "Formulario de lista para NPO y transporte a casa; conversación para cambios desde su última visita."
+                ),
+                t(
+                  "Informed consent for anesthesia/surgery is routed to your clinician — it is never captured as a checkbox here.",
+                  "El consentimiento informado para anestesia/cirugía se envía a su clínico; nunca se captura como una casilla aquí."
+                ),
+                t(
+                  "Your answers are a pending-confirmation record. A nurse reviews them and a clinician confirms your informed consent before anything is written to your chart.",
+                  "Sus respuestas son un registro pendiente de confirmación. Una enfermera las revisa y un clínico confirma su consentimiento informado antes de escribir algo en su expediente."
+                ),
+                t(
+                  "Need an interpreter? Tell us at the language step and we route you to the interpreter queue with your context.",
+                  "¿Necesita intérprete? Indíquelo en el paso de idioma y lo enviamos a la cola de intérpretes con su contexto."
+                ),
+              ]
+            : [
+                t("Form grid for medications and allergies; conversation for your own words.", "Cuadrícula para medicamentos y alergias; conversación para sus propias palabras."),
+                t("Every answer appears in “Collected so far” the moment you give it.", "Cada respuesta aparece en «Recopilado hasta ahora» en cuanto la da."),
+                t("Your answers are a pending-confirmation record — not a diagnosis. A nurse or clinician confirms each item before it becomes part of your record.", "Sus respuestas son un registro pendiente de confirmación, no un diagnóstico. Una enfermera o un clínico confirma cada elemento antes de que forme parte de su expediente."),
+                t("If this feels like an emergency, call 911 now.", "Si esto parece una emergencia, llame al 911 ahora."),
+              ]
+          ).map((line, i) => (
             <div key={i} className="flex items-start gap-2.5 text-[13px] leading-relaxed text-ink">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
               <span>{line}</span>
@@ -1384,7 +1446,7 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
       </p>
 
       <div className="mt-4 space-y-3">
-        {CONSENT_DEFS.map((def) => {
+        {CONSENT_DEFS.filter((def) => !def.clinicianOnly).map((def) => {
           const d = decisions[def.id];
           const required = consentRules[def.id];
           return (
@@ -1462,6 +1524,13 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
         </span>
       </label>
 
+      <p className="mt-3 text-[11.5px] leading-snug text-faint">
+        {t(
+          "Informed consent for anesthesia or surgery is not a checkbox — it is routed to the clinician for confirmation in the pre-op flow.",
+          "El consentimiento informado para anestesia o cirugía no es una casilla: se envía al clínico para su confirmación en el flujo preoperatorio."
+        )}
+      </p>
+
       <div className="mt-4">
         {gate.gate === "G0" ? (
           <Banner tone="good" icon={<ShieldCheck className="h-4 w-4" />}>
@@ -1516,6 +1585,237 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pre-op consent (informed consent routed to clinician)               */
+/* ------------------------------------------------------------------ */
+
+function PreopConsentStep({ session }: { session: IntakeSession }) {
+  const submitPreopConsent = useApp((s) => s.submitPreopConsent);
+  const locale = session.locale;
+  const t = (en: string, es: string) => (locale === "es" ? es : en);
+  const [interpreter, setInterpreter] = useState(false);
+  const def = consentDef("informed_consent");
+  const telehealthDef = consentDef("telehealth");
+
+  return (
+    <Card>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <TrackChip track="T4" />
+        <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
+          V0 → {t("clinician confirms (V4)", "el clínico confirma (V4)")}
+        </Chip>
+        <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A2 → A3</Chip>
+      </div>
+      <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
+        {t("Informed consent — routed to your clinician", "Consentimiento informado — enviado a su clínico")}
+      </h2>
+      <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
+        {t(
+          "Informed consent for anesthesia and surgery is not a checkbox in this session. Your pre-op answers and this consent item go to your clinician, who reviews and confirms it with you before anything is written to your record.",
+          "El consentimiento informado para anestesia y cirugía no es una casilla en esta sesión. Sus respuestas preoperatorias y este consentimiento se envían a su clínico, quien lo revisa y confirma con usted antes de escribir algo en su expediente."
+        )}
+      </p>
+
+      <div className="mt-4 rounded-xl border border-line bg-soft/40 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[14px] font-semibold text-ink">{def.title[locale]}</span>
+          <Chip className="bg-white text-muted ring-line">
+            {def.version} · {locale.toUpperCase()}
+          </Chip>
+          <Chip className="bg-amber-50 text-amber-800 ring-amber-200">
+            {t("Awaiting clinician confirmation", "Esperando confirmación del clínico")}
+          </Chip>
+        </div>
+        <p className="mt-2 max-w-2xl text-[12.5px] leading-relaxed text-muted">{def.purpose[locale]}</p>
+        <p className="mt-2 text-[11.5px] leading-snug text-faint">
+          {t(
+            "Automated flow does not capture informed consent as a patient checkbox — no signature is collected here.",
+            "El flujo automático no captura el consentimiento informado como una casilla del paciente; aquí no se recoge firma."
+          )}
+        </p>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-soft/30 px-4 py-3 text-[12px] text-muted">
+        <span className="font-semibold text-ink">{telehealthDef.title[locale]}</span>
+        <span>· {t("not needed for an in-person procedure", "no se necesita para un procedimiento en persona")}</span>
+      </div>
+
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-soft/40 p-4">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 accent-brand-600"
+          checked={interpreter}
+          onChange={(e) => setInterpreter(e.target.checked)}
+        />
+        <span>
+          <span className="block text-[13.5px] font-semibold text-ink">
+            {t(
+              "I need an interpreter or another accessible format for these explanations",
+              "Necesito un intérprete u otro formato accesible para estas explicaciones"
+            )}
+          </span>
+          <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+            {t(
+              "We won't continue automatically or machine-translate consent text — the session routes to interpreter services with your context and notes “interpreter needed”.",
+              "No continuaremos automáticamente ni traduciremos el consentimiento con máquinas: la sesión se envía al servicio de intérpretes con su contexto y anota «intérprete necesario»."
+            )}
+          </span>
+        </span>
+      </label>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button className="btn-primary" onClick={() => submitPreopConsent(session.id, interpreter)}>
+          {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+        </button>
+        <span className="text-[11.5px] text-faint">
+          {t(
+            "Nothing is written to your record until the nurse and clinician confirm.",
+            "Nada se escribe en su expediente hasta que la enfermera y el clínico confirmen."
+          )}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pre-op telehealth consent step (telehealth variant)                 */
+/* ------------------------------------------------------------------ */
+
+function PreopTelehealthConsentStep({ session }: { session: IntakeSession }) {
+  const submitPreopTelehealthConsent = useApp((s) => s.submitPreopTelehealthConsent);
+  const locale = session.locale;
+  const t = (en: string, es: string) => (locale === "es" ? es : en);
+  const existing = session.consents.find((c) => c.id === "telehealth")?.decision ?? "pending";
+  const [decision, setDecision] = useState<"signed" | "declined" | "pending">(
+    existing === "signed" ? "signed" : existing === "declined" ? "declined" : "pending"
+  );
+  const [interpreter, setInterpreter] = useState(false);
+  const def = consentDef("telehealth");
+
+  const previewGate = interpreter
+    ? "language_unmet"
+    : decision === "declined"
+      ? "consent_declined"
+      : decision !== "signed"
+        ? "consent_missing"
+        : "open";
+
+  return (
+    <Card>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <TrackChip track="T4" />
+        <Chip className="bg-amber-50 text-amber-800 ring-amber-200">
+          {t("Required for a telehealth visit", "Requerido para una visita de telesalud")}
+        </Chip>
+        <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A0 → A2</Chip>
+      </div>
+      <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
+        {t("Telehealth consent", "Consentimiento para telesalud")}
+      </h2>
+      <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
+        {t(
+          "A telehealth check-in needs your telehealth consent. If it is missing or declined, gate G1 stops the telehealth check-in and tells you what is needed — nothing is written to your record.",
+          "El registro de telesalud necesita su consentimiento para telesalud. Si falta o se rechaza, la compuerta G1 detiene el registro de telesalud y le indica qué se necesita; nada se escribe en su expediente."
+        )}
+      </p>
+
+      <div className="mt-4 rounded-xl border border-line bg-soft/40 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[14px] font-semibold text-ink">{def.title[locale]}</span>
+              <Chip className="bg-white text-muted ring-line">
+                {def.version} · {locale.toUpperCase()}
+              </Chip>
+            </div>
+            <p className="mt-1.5 max-w-2xl text-[12.5px] leading-relaxed text-muted">{def.purpose[locale]}</p>
+          </div>
+          <ConsentDecisionButtons
+            decision={decision}
+            locale={locale}
+            onSign={() => setDecision((p) => (p === "signed" ? "pending" : "signed"))}
+            onDecline={() => setDecision((p) => (p === "declined" ? "pending" : "declined"))}
+          />
+        </div>
+      </div>
+
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-soft/40 p-4">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 accent-brand-600"
+          checked={interpreter}
+          onChange={(e) => setInterpreter(e.target.checked)}
+        />
+        <span>
+          <span className="block text-[13.5px] font-semibold text-ink">
+            {t(
+              "I need an interpreter or another accessible format for these explanations",
+              "Necesito un intérprete u otro formato accesible para estas explicaciones"
+            )}
+          </span>
+          <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
+            {t(
+              "We won't continue automatically or machine-translate consent text — the session routes to interpreter services with your context.",
+              "No continuaremos automáticamente ni traduciremos el consentimiento con máquinas: la sesión se envía al servicio de intérpretes con su contexto."
+            )}
+          </span>
+        </span>
+      </label>
+
+      <div className="mt-4">
+        {previewGate === "open" ? (
+          <Banner tone="good" icon={<ShieldCheck className="h-4 w-4" />}>
+            {t(
+              "Gate G0 is open: telehealth consent is signed and your language need is met.",
+              "La compuerta G0 está abierta: el consentimiento para telesalud está firmado y su necesidad de idioma está cubierta."
+            )}
+          </Banner>
+        ) : previewGate === "language_unmet" ? (
+          <Banner tone="warn" icon={<Languages className="h-4 w-4" />}>
+            {t(
+              "Gate G1: interpreter or accessible format requested — continuing routes this step to interpreter services instead of an automated consent.",
+              "Compuerta G1: pidió intérprete o formato accesible; al continuar, este paso se envía al servicio de intérpretes en lugar de un consentimiento automático."
+            )}
+          </Banner>
+        ) : previewGate === "consent_declined" ? (
+          <Banner tone="bad" icon={<AlertTriangle className="h-4 w-4" />}>
+            {t(
+              "Gate G1 will close: telehealth consent is declined. Continuing stops the telehealth check-in and opens an exception with compliance — sign it to continue.",
+              "La compuerta G1 se cerrará: se rechazó el consentimiento para telesalud. Al continuar se detiene el registro de telesalud y se abre una excepción con cumplimiento; fírmelo para continuar."
+            )}
+          </Banner>
+        ) : (
+          <Banner tone="warn" icon={<CircleAlert className="h-4 w-4" />}>
+            {t(
+              "Telehealth consent is still missing. Sign it to continue; continuing without it stops the telehealth check-in.",
+              "Aún falta el consentimiento para telesalud. Fírmelo para continuar; continuar sin él detiene el registro de telesalud."
+            )}
+          </Banner>
+        )}
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button
+          className={previewGate === "open" ? "btn-primary" : "btn-secondary"}
+          onClick={() => submitPreopTelehealthConsent(session.id, decision, interpreter)}
+        >
+          {previewGate === "open"
+            ? pt(locale, "continue")
+            : t("Continue (gate will block)", "Continuar (la compuerta bloqueará)")}
+          <ArrowRight className="h-4 w-4" />
+        </button>
+        <span className="text-[11.5px] text-faint">
+          {t(
+            "Each decision is audited with version, language and timestamp.",
+            "Cada decisión queda auditada con versión, idioma y hora."
+          )}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Review & submit                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -1535,6 +1835,9 @@ function ReviewStep({ session }: { session: IntakeSession }) {
   const scenario = session.scenario;
   const isClinical = scenario === "clinical";
   const isEstablished = scenario === "established";
+  const isPreop = scenario === "preop";
+  const preopMode = String(session.answers.preopMode?.value ?? "inperson");
+  const preopTelehealth = isPreop && preopMode === "telehealth";
 
   const fieldKeys = session.order.filter((k) => k !== "language" && !k.startsWith("confirm."));
   const confirmKeys = session.order.filter((k) => k.startsWith("confirm."));
@@ -1544,11 +1847,15 @@ function ReviewStep({ session }: { session: IntakeSession }) {
   return (
     <Card>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {!isClinical && <TrackChip track="T1" />}
+        {!isClinical && !isEstablished && !isPreop && <TrackChip track="T1" />}
         {isClinical && <TrackChip track="T2" />}
-        {isEstablished && <TrackChip track="T3" />}
+        {(isEstablished || isPreop) && <TrackChip track="T3" />}
         {isClinical ? (
           <Chip className="bg-violet-50 text-violet-700 ring-violet-200">V0 · {t("pending confirmation", "pendiente de confirmación")}</Chip>
+        ) : isPreop && !preopTelehealth ? (
+          <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
+            V0 · {t("pending nurse + clinician confirmation", "pendiente de enfermería y clínico")}
+          </Chip>
         ) : (
           <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A2 → {t("stage for confirmation", "preparar para confirmación")}</Chip>
         )}
@@ -1558,7 +1865,11 @@ function ReviewStep({ session }: { session: IntakeSession }) {
           ? t("Review and send to your care team", "Revise y envíe a su equipo de atención")
           : isEstablished
             ? t("Review your updates", "Revise sus actualizaciones")
-            : t("Review and submit", "Revise y envíe")}
+            : isPreop
+              ? preopTelehealth
+                ? t("Review and submit your telehealth check-in", "Revise y envíe su registro de telesalud")
+                : t("Review and submit your pre-op intake", "Revise y envíe su registro preoperatorio")
+              : t("Review and submit", "Revise y envíe")}
       </h2>
       <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
         {isClinical
@@ -1571,10 +1882,20 @@ function ReviewStep({ session }: { session: IntakeSession }) {
                 "Only the fields you changed or answered are staged. The rest stays as it is on file.",
                 "Solo se preparan los campos que cambió o respondió. El resto queda como está en archivo."
               )
-            : t(
-                "Check what we captured. When you submit, your answers are staged for front-desk confirmation; nothing is written to your record until a staff member confirms.",
-                "Revise lo que capturamos. Al enviar, sus respuestas quedan preparadas para la confirmación de recepción; nada se escribe en su expediente hasta que un miembro del personal lo confirme."
-              )}
+            : isPreop
+              ? preopTelehealth
+                ? t(
+                    "When you submit, your telehealth check-in is staged for front-desk confirmation; nothing is written to your record until a staff member confirms.",
+                    "Al enviar, su registro de telesalud queda preparado para la confirmación de recepción; nada se escribe en su expediente hasta que un miembro del personal lo confirme."
+                  )
+                : t(
+                    "These answers are a pending-confirmation record. A nurse reviews and structures them, and a clinician confirms your informed consent and the record before anything is written to your chart.",
+                    "Estas respuestas son un registro pendiente de confirmación. Una enfermera las revisa y organiza, y un clínico confirma su consentimiento informado y el registro antes de escribir algo en su expediente."
+                  )
+              : t(
+                  "Check what we captured. When you submit, your answers are staged for front-desk confirmation; nothing is written to your record until a staff member confirms.",
+                  "Revise lo que capturamos. Al enviar, sus respuestas quedan preparadas para la confirmación de recepción; nada se escribe en su expediente hasta que un miembro del personal lo confirme."
+                )}
       </p>
 
       {isClinical ? (
@@ -1679,7 +2000,7 @@ function ReviewStep({ session }: { session: IntakeSession }) {
         </>
       )}
 
-      {!isClinical && !isEstablished && (
+      {!isClinical && (!isEstablished || isPreop) && (
         <div className="mt-4 rounded-xl border border-line bg-soft/40 p-4">
           <div className="label mb-2">{t("Consents recorded separately", "Consentimientos registrados por separado")}</div>
           <div className="space-y-1.5">
@@ -1698,14 +2019,22 @@ function ReviewStep({ session }: { session: IntakeSession }) {
                           ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
                           : c.decision === "declined"
                             ? "bg-rose-50 text-rose-700 ring-rose-200"
-                            : "bg-slate-100 text-slate-600 ring-slate-200"
+                            : def.clinicianOnly
+                              ? "bg-violet-50 text-violet-700 ring-violet-200"
+                              : "bg-slate-100 text-slate-600 ring-slate-200"
                       }
                     >
                       {c.decision === "signed"
-                        ? t("Signed", "Firmado")
+                        ? def.clinicianOnly
+                          ? t("Confirmed by clinician", "Confirmado por el clínico")
+                          : t("Signed", "Firmado")
                         : c.decision === "declined"
                           ? t("Declined", "Rechazado")
-                          : t("Not required", "No requerido")}
+                          : def.clinicianOnly
+                            ? t("Routed to clinician", "Enviado al clínico")
+                            : isPreop
+                              ? t("Pending", "Pendiente")
+                              : t("Not required", "No requerido")}
                     </Chip>
                   </span>
                 </div>
@@ -1721,13 +2050,19 @@ function ReviewStep({ session }: { session: IntakeSession }) {
             ? t("Send to care team", "Enviar al equipo de atención")
             : isEstablished
               ? t("Submit updates", "Enviar actualizaciones")
-              : t("Submit intake", "Enviar admisión")}
+              : isPreop
+                ? preopTelehealth
+                  ? t("Submit telehealth check-in", "Enviar registro de telesalud")
+                  : t("Submit pre-op intake", "Enviar registro preoperatorio")
+                : t("Submit intake", "Enviar admisión")}
           <ArrowRight className="h-4 w-4" />
         </button>
         <span className="text-[11.5px] text-faint">
           {isClinical
             ? t("Routed to the rooming queue as pending — never auto-triaged.", "Enviado a la cola de sala como pendiente, nunca clasificado automáticamente.")
-            : t("Staged first; a staff member confirms before write-back.", "Se prepara primero; un miembro del personal confirma antes de escribir.")}
+            : isPreop && !preopTelehealth
+              ? t("Sent to nurse review; the clinician confirms your informed consent before write-back.", "Enviado a revisión de enfermería; el clínico confirma su consentimiento informado antes de escribir.")
+              : t("Staged first; a staff member confirms before write-back.", "Se prepara primero; un miembro del personal confirma antes de escribir.")}
         </span>
       </div>
     </Card>
@@ -1741,6 +2076,7 @@ function ReviewStep({ session }: { session: IntakeSession }) {
 function TerminalState({ session }: { session: IntakeSession }) {
   const togglePause = useApp((s) => s.togglePause);
   const restartDemoSession = useApp((s) => s.restartDemoSession);
+  const reopenPreopConsent = useApp((s) => s.reopenPreopConsent);
   const openAgent = useApp((s) => s.openAgent);
   const setScreen = useApp((s) => s.setScreen);
   const exceptions = useApp((s) => s.exceptions);
@@ -1784,6 +2120,12 @@ function TerminalState({ session }: { session: IntakeSession }) {
       body = t(
         "We paused the automated questions. A qualified interpreter will continue in your language — consent and clinical text are never machine-translated. Your context, answers and language travel with the handoff.",
         "Pausamos las preguntas automáticas. Un intérprete calificado continuará en su idioma; el consentimiento y el texto clínico nunca se traducen automáticamente. Su contexto, respuestas e idioma viajan con la transferencia."
+      );
+    } else if (session.flags.identityMismatch || openEx[0]?.reason === "ID-AMBIGUOUS") {
+      title = t("Let's confirm it's really you", "Confirmemos que realmente es usted");
+      body = t(
+        "Thanks for telling us. We stopped and routed this session to the front desk to re-confirm your identity — nothing was changed or written to your record.",
+        "Gracias por decírnoslo. Detuvimos la sesión y la enviamos a recepción para volver a confirmar su identidad; no se cambió ni escribió nada en su expediente."
       );
     } else if (elig?.status === "inactive") {
       title = t("We need a quick hand with your plan", "Necesitamos ayuda con su plan");
@@ -1866,7 +2208,21 @@ function TerminalState({ session }: { session: IntakeSession }) {
     ) : null;
     actions = (
       <>
-        <button className="btn-primary" onClick={() => restartDemoSession(session.scenario)}>
+        {session.scenario === "preop" &&
+          (session.gateReason === "consent_declined" || session.gateReason === "consent_missing") && (
+            <button className="btn-primary" onClick={() => reopenPreopConsent(session.id)}>
+              <RotateCcw className="h-3.5 w-3.5" /> {t("Review telehealth consent", "Revisar consentimiento de telesalud")}
+            </button>
+          )}
+        <button
+          className={
+            session.scenario === "preop" &&
+            (session.gateReason === "consent_declined" || session.gateReason === "consent_missing")
+              ? "btn-secondary"
+              : "btn-primary"
+          }
+          onClick={() => restartDemoSession(session.scenario)}
+        >
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
         <button className="btn-secondary" onClick={() => setScreen("exceptions")}>
@@ -1875,19 +2231,32 @@ function TerminalState({ session }: { session: IntakeSession }) {
       </>
     );
   } else if (session.status === "pending_review") {
+    const isPreop = session.scenario === "preop";
     icon = <Stethoscope className="h-6 w-6" />;
     iconCls = "bg-violet-50 text-violet-700";
-    title = t("Sent for clinical review", "Enviado para revisión clínica");
-    body = t(
-      "Your answers are stored as a pending-confirmation record — not a diagnosis, not a treatment recommendation, and not a clinical fact yet. A nurse or clinician reviews and confirms each item before it becomes part of your medical record. Red-flag answers are already surfaced to the clinical queue for a person to review.",
-      "Sus respuestas se guardan como un registro pendiente de confirmación: no es un diagnóstico, ni una recomendación de tratamiento, ni un hecho clínico todavía. Una enfermera o un clínico revisa y confirma cada elemento antes de que forme parte de su expediente. Las respuestas de alerta ya se muestran a la cola clínica para que una persona las revise."
-    );
+    title = isPreop
+      ? t("Sent for nurse review", "Enviado para revisión de enfermería")
+      : t("Sent for clinical review", "Enviado para revisión clínica");
+    body = isPreop
+      ? t(
+          "Your pre-op answers are stored as a pending-confirmation record. A nurse will review and structure them, and a clinician will confirm your informed consent and the record before anything is written to your chart.",
+          "Sus respuestas preoperatorias se guardan como un registro pendiente de confirmación. Una enfermera las revisará y organizará, y un clínico confirmará su consentimiento informado y el registro antes de escribir algo en su expediente."
+        )
+      : t(
+          "Your answers are stored as a pending-confirmation record — not a diagnosis, not a treatment recommendation, and not a clinical fact yet. A nurse or clinician reviews and confirms each item before it becomes part of your medical record. Red-flag answers are already surfaced to the clinical queue for a person to review.",
+          "Sus respuestas se guardan como un registro pendiente de confirmación: no es un diagnóstico, ni una recomendación de tratamiento, ni un hecho clínico todavía. Una enfermera o un clínico revisa y confirma cada elemento antes de que forme parte de su expediente. Las respuestas de alerta ya se muestran a la cola clínica para que una persona las revise."
+        );
     details = (
       <div className="rounded-xl border border-line bg-soft/40 p-4 text-[12.5px]">
         <div className="flex flex-wrap items-center gap-2">
-          <TrackChip track="T2" />
+          <TrackChip track={isPreop ? "T3" : "T2"} />
           <VerifyChip verify="V0" />
           <Chip className="bg-amber-50 text-amber-800 ring-amber-200">A0 · {t("capture & show", "capturar y mostrar")}</Chip>
+          {isPreop && (
+            <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
+              {t("Informed consent · routed to clinician", "Consentimiento informado · enviado al clínico")}
+            </Chip>
+          )}
           {session.flags.redFlag && (
             <Chip className="bg-orange-50 text-orange-800 ring-orange-200">
               {t("Flagged for human review — not triaged", "Marcado para revisión humana, sin triaje")}
@@ -1895,17 +2264,25 @@ function TerminalState({ session }: { session: IntakeSession }) {
           )}
         </div>
         <p className="mt-2 leading-relaxed text-muted">
-          {t(
-            "Next: a nurse or clinician reviews the record in the rooming queue. Confirm or edit to turn items into a clinical fact.",
-            "Siguiente: una enfermera o un clínico revisa el registro en la cola de sala. Confirme o edite para convertirlos en un hecho clínico."
-          )}
+          {isPreop
+            ? t(
+                "Next: a nurse structures the pre-op record, then a clinician confirms the record and your informed consent. Nothing is captured as a checkbox.",
+                "Siguiente: una enfermera organiza el registro preoperatorio y luego un clínico confirma el registro y su consentimiento informado. Nada se captura como una casilla."
+              )
+            : t(
+                "Next: a nurse or clinician reviews the record in the rooming queue. Confirm or edit to turn items into a clinical fact.",
+                "Siguiente: una enfermera o un clínico revisa el registro en la cola de sala. Confirme o edite para convertirlos en un hecho clínico."
+              )}
         </p>
       </div>
     );
     actions = (
       <>
         <button className="btn-primary" onClick={() => openAgent(session.id)}>
-          <UserRound className="h-4 w-4" /> {t("Open clinical review (staff view)", "Abrir revisión clínica (vista del personal)")}
+          <UserRound className="h-4 w-4" />{" "}
+          {isPreop
+            ? t("Open pre-op review (staff view)", "Abrir revisión preoperatoria (vista del personal)")
+            : t("Open clinical review (staff view)", "Abrir revisión clínica (vista del personal)")}
         </button>
         <button className="btn-secondary" onClick={() => restartDemoSession(session.scenario)}>
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
@@ -1916,18 +2293,26 @@ function TerminalState({ session }: { session: IntakeSession }) {
     icon = <ClipboardIcon />;
     iconCls = "bg-sky-50 text-sky-700";
     const isClinical = session.scenario === "clinical";
+    const isPreop = session.scenario === "preop";
     title = isClinical
       ? t("Confirmed by your clinician", "Confirmado por su clínico")
-      : t("Submitted — front desk will confirm next", "Enviado: recepción confirmará a continuación");
+      : isPreop
+        ? t("Staged — front desk will confirm next", "Preparado: recepción confirmará a continuación")
+        : t("Submitted — front desk will confirm next", "Enviado: recepción confirmará a continuación");
     body = isClinical
       ? t(
           "Your clinician confirmed the clinical record. It is ready to be written to your chart with an audit ID. The rooming queue and clinical prep will be notified when it is written.",
           "Su clínico confirmó el registro clínico. Está listo para escribirse en su expediente con un ID de auditoría. La cola de sala y la preparación clínica se notificarán cuando se escriba."
         )
-      : t(
-          "Your answers are staged and waiting for a staff member to confirm. Nothing is final yet — the front desk reviews and confirms, then the fields are written to your record with an audit ID and the billing, rooming and front-desk queues are notified.",
-          "Sus respuestas están preparadas y esperando la confirmación de un miembro del personal. Aún nada es definitivo: recepción revisa y confirma, luego los campos se escriben en su expediente con un ID de auditoría y se notifica a facturación, sala y recepción."
-        );
+      : isPreop
+        ? t(
+            "Your pre-op answers are staged and waiting for a staff member to confirm. Nothing is final yet — the front desk confirms, then the fields are written to your record with an audit ID and the pre-op and front-desk queues are notified.",
+            "Sus respuestas preoperatorias están preparadas y esperando la confirmación de un miembro del personal. Aún nada es definitivo: recepción confirma, luego los campos se escriben en su expediente con un ID de auditoría y se notifica a las colas preoperatoria y de recepción."
+          )
+        : t(
+            "Your answers are staged and waiting for a staff member to confirm. Nothing is final yet — the front desk reviews and confirms, then the fields are written to your record with an audit ID and the billing, rooming and front-desk queues are notified.",
+            "Sus respuestas están preparadas y esperando la confirmación de un miembro del personal. Aún nada es definitivo: recepción revisa y confirma, luego los campos se escriben en su expediente con un ID de auditoría y se notifica a facturación, sala y recepción."
+          );
     details = session.writeBack ? (
       <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 text-[12.5px]">
         <div className="flex flex-wrap items-center gap-2">

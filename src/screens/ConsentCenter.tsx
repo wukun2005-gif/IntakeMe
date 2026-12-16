@@ -202,6 +202,7 @@ function ConsentBody({
             const decision = rec?.decision ?? "pending";
             const required = consentRules[def.id];
             const isNpp = def.id === "npp_ack";
+            const isClinician = !!def.clinicianOnly;
             const signLabel =
               decision === "signed"
                 ? isNpp
@@ -227,15 +228,21 @@ function ConsentBody({
                     <div className="flex flex-wrap items-center gap-2">
                       <TrackChip track="T4" />
                       <h3 className="text-[15.5px] font-semibold text-ink">{def.title[locale]}</h3>
-                      <Chip
-                        className={
-                          required
-                            ? "bg-amber-50 text-amber-800 ring-amber-200"
-                            : "bg-slate-100 text-slate-600 ring-slate-200"
-                        }
-                      >
-                        {required ? t("Required", "Requerido") : t("Optional", "Opcional")}
-                      </Chip>
+                      {isClinician ? (
+                        <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
+                          {t("Clinician-confirmed", "Confirmado por el clínico")}
+                        </Chip>
+                      ) : (
+                        <Chip
+                          className={
+                            required
+                              ? "bg-amber-50 text-amber-800 ring-amber-200"
+                              : "bg-slate-100 text-slate-600 ring-slate-200"
+                          }
+                        >
+                          {required ? t("Required", "Requerido") : t("Optional", "Opcional")}
+                        </Chip>
+                      )}
                       <Chip className="bg-white text-muted ring-line">
                         {def.version} · {locale.toUpperCase()}
                       </Chip>
@@ -286,45 +293,56 @@ function ConsentBody({
                     )}
                   </div>
                   <div className="flex shrink-0 flex-col gap-2">
-                    <button
-                      disabled={locked || staged}
-                      onClick={() =>
-                        setConsentDecision(
-                          session.id,
-                          def.id,
-                          decision === "signed" ? "pending" : "signed"
-                        )
-                      }
-                      className={cx(
-                        "btn btn-sm border min-w-[132px]",
-                        decision === "signed"
-                          ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                          : "border-brand-600 bg-brand-600 text-white hover:bg-brand-700"
-                      )}
-                      title={decision === "signed" ? t("Click to undo", "Clic para deshacer") : undefined}
-                    >
-                      {decision === "signed" ? <Check className="h-3.5 w-3.5" /> : <ArrowRight className="h-3.5 w-3.5" />}
-                      {signLabel}
-                    </button>
-                    <button
-                      disabled={locked || staged}
-                      onClick={() =>
-                        setConsentDecision(
-                          session.id,
-                          def.id,
-                          decision === "declined" ? "pending" : "declined"
-                        )
-                      }
-                      className={cx(
-                        "btn btn-sm border",
-                        decision === "declined"
-                          ? "border-rose-300 bg-rose-50 text-rose-700"
-                          : "border-line bg-surface text-muted hover:bg-soft hover:text-ink"
-                      )}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      {decision === "declined" ? t("Declined", "Rechazado") : t("Decline", "Rechazar")}
-                    </button>
+                    {isClinician ? (
+                      <div className="max-w-[220px] rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2 text-[11.5px] leading-relaxed text-violet-900">
+                        {t(
+                          "Routed to the clinician for confirmation — the automated flow never captures informed consent as a patient checkbox.",
+                          "Enviado al clínico para su confirmación: el flujo automático nunca captura el consentimiento informado como una casilla del paciente."
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          disabled={locked || staged}
+                          onClick={() =>
+                            setConsentDecision(
+                              session.id,
+                              def.id,
+                              decision === "signed" ? "pending" : "signed"
+                            )
+                          }
+                          className={cx(
+                            "btn btn-sm border min-w-[132px]",
+                            decision === "signed"
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                              : "border-brand-600 bg-brand-600 text-white hover:bg-brand-700"
+                          )}
+                          title={decision === "signed" ? t("Click to undo", "Clic para deshacer") : undefined}
+                        >
+                          {decision === "signed" ? <Check className="h-3.5 w-3.5" /> : <ArrowRight className="h-3.5 w-3.5" />}
+                          {signLabel}
+                        </button>
+                        <button
+                          disabled={locked || staged}
+                          onClick={() =>
+                            setConsentDecision(
+                              session.id,
+                              def.id,
+                              decision === "declined" ? "pending" : "declined"
+                            )
+                          }
+                          className={cx(
+                            "btn btn-sm border",
+                            decision === "declined"
+                              ? "border-rose-300 bg-rose-50 text-rose-700"
+                              : "border-line bg-surface text-muted hover:bg-soft hover:text-ink"
+                          )}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          {decision === "declined" ? t("Declined", "Rechazado") : t("Decline", "Rechazar")}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -475,9 +493,11 @@ function ConsentBody({
                         ? t("Signed", "Firmado")
                         : d === "declined"
                           ? t("Declined", "Rechazado")
-                          : req
-                            ? t("Pending", "Pendiente")
-                            : t("Optional", "Opcional")}
+                          : def.clinicianOnly
+                            ? t("Clinician", "Clínico")
+                            : req
+                              ? t("Pending", "Pendiente")
+                              : t("Optional", "Opcional")}
                     </Chip>
                   </div>
                   <div className="mt-1 text-[11px] text-faint">

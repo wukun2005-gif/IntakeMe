@@ -36,6 +36,7 @@ import {
 import {
   buildClinicalRecord,
   buildException,
+  buildPreopRecord,
   checkEligibility,
   computeGate,
   createFreshSession,
@@ -255,6 +256,13 @@ export interface AppState {
     decisions: Record<ConsentId, "signed" | "declined" | "pending">,
     interpreterNeeded: boolean
   ) => void;
+  submitPreopConsent: (sessionId: string, interpreterNeeded: boolean) => void;
+  submitPreopTelehealthConsent: (
+    sessionId: string,
+    decision: "signed" | "declined" | "pending",
+    interpreterNeeded: boolean
+  ) => void;
+  reopenPreopConsent: (sessionId: string) => void;
   submitPatientReview: (sessionId: string) => void;
   continueStep: (sessionId: string) => void;
   setPatientLocale: (sessionId: string, locale: Locale) => void;
@@ -361,16 +369,18 @@ export const useApp = create<AppState>()((set, get) => ({
     const stepId = s.stepId;
     const now = new Date().toISOString();
     const oldLocale = s.locale;
-    const isLanguage = stepId === "language";
+    const isLanguage = stepId === "language" || stepId === "preopLanguage";
+    const isOtherLanguage = stepId === "preopLanguage" && value === "other";
     const key = step.fieldKey ?? step.id;
 
-    const newLocale: Locale = isLanguage
-      ? (value === "es" ? "es" : "en")
-      : oldLocale;
-    const answerLocale: Locale = isLanguage ? newLocale : oldLocale;
+    const newLocale: Locale =
+      isLanguage && !isOtherLanguage ? (value === "es" ? "es" : "en") : oldLocale;
+    const answerLocale: Locale = isLanguage && !isOtherLanguage ? newLocale : oldLocale;
 
     let display: string;
-    if (isLanguage) {
+    if (isOtherLanguage) {
+      display = oldLocale === "es" ? "Otro idioma — intérprete" : "Another language — interpreter needed";
+    } else if (isLanguage) {
       display = newLocale === "es" ? "Español" : "English";
     } else {
       display = answerDisplay(step, value, answerLocale);
@@ -450,6 +460,87 @@ export const useApp = create<AppState>()((set, get) => ({
         ),
         locale: s.locale,
       });
+    }
+
+    // Pre-op / telehealth staged intake: language without a reviewed pack or interpreter need
+    if (isOtherLanguage) {
+      s.flags.interpreterNeeded = true;
+      s.gate = "G1";
+      s.gateReason = "language_unmet";
+      s.status = "handoff";
+      const counter = { n: state.counters.ex };
+      const r = withException(s, state.exceptions, state.exceptionOwners, "LANG-INTERPRETER", counter, {
+        at: now,
+        detail: `Patient selected a language without a reviewed pack / requested an interpreter during pre-op intake (${s.id}). Automated questioning stopped; full context kept with the interpreter queue.`,
+        language: s.locale,
+      });
+      pushAudit(
+        s,
+        "gate",
+        "IntakeMe gate",
+        `Gate G1 closed (language_unmet) — automated questioning stopped; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        now
+      );
+      if (r.created) {
+        pushAudit(
+          s,
+          "exception",
+          "IntakeMe session engine",
+          `Exception ${r.ex.id} opened (LANG-INTERPRETER) · owner ${r.ex.owner} · interpreter needed`,
+          now
+        );
+      }
+      pushTranscript(s, {
+        role: "ai",
+        text: L(
+          s.locale,
+          "You selected another language. We stopped the automated questions and routed your session to the interpreter queue with your context — the record notes “interpreter needed”. Nothing is written to your record until a qualified interpreter continues in your language.",
+          "Seleccionó otro idioma. Detuvimos las preguntas automáticas y enviamos su sesión a la cola de intérpretes con su contexto; el registro indica «intérprete necesario». Nada se escribe en su expediente hasta que un intérprete calificado continúe en su idioma."
+        ),
+        locale: s.locale,
+      });
+      s.updatedAt = now;
+      set({
+        sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+        exceptions: r.list,
+        counters: { ...state.counters, ex: counter.n },
+      });
+      return;
+    }
+
+    // Pre-op identity confirmation failed: route to front desk, never guess the record
+    if (stepId === "preopIdentity" && value === "not_me") {
+      s.flags.identityMismatch = true;
+      s.status = "handoff";
+      const counter = { n: state.counters.ex };
+      const r = withException(s, state.exceptions, state.exceptionOwners, "ID-AMBIGUOUS", counter, {
+        at: now,
+        detail: `Patient said the identity match on file is not them during pre-op intake (${s.id}). Automated questioning stopped; routed to the front desk to re-confirm identity — no changes made.`,
+        language: s.locale,
+      });
+      pushAudit(
+        s,
+        "exception",
+        "IntakeMe session engine",
+        `Exception ${r.ex.id} opened (ID-AMBIGUOUS) · owner ${r.ex.owner} · identity confirmation failed`,
+        now
+      );
+      pushTranscript(s, {
+        role: "ai",
+        text: L(
+          s.locale,
+          "Thanks for telling us. We stopped and routed this session to the front desk to confirm your identity — nothing was changed or written to your record.",
+          "Gracias por decírnoslo. Detuvimos la sesión y la enviamos a recepción para confirmar su identidad; no se cambió ni escribió nada en su expediente."
+        ),
+        locale: s.locale,
+      });
+      s.updatedAt = now;
+      set({
+        sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+        exceptions: r.list,
+        counters: { ...state.counters, ex: counter.n },
+      });
+      return;
     }
 
     const next = nextStepId(s, stepId);
@@ -810,6 +901,252 @@ export const useApp = create<AppState>()((set, get) => ({
     });
   },
 
+  submitPreopConsent: (sessionId, interpreterNeeded) => {
+    const state = get();
+    const raw = state.sessions.find((s) => s.id === sessionId);
+    if (!raw) return;
+    const s = cloneSession(raw);
+    if (s.stepId !== "preopConsent" || s.status === "written") return;
+    const now = new Date().toISOString();
+    const counter = { n: state.counters.ex };
+    s.flags.interpreterNeeded = interpreterNeeded;
+
+    if (interpreterNeeded) {
+      s.gate = "G1";
+      s.gateReason = "language_unmet";
+      s.status = "handoff";
+      const r = withException(s, state.exceptions, state.exceptionOwners, "LANG-INTERPRETER", counter, {
+        at: now,
+        detail: `Interpreter or accessible format requested for the pre-op consent explanation (${s.id}). Automated questioning stopped; full context kept with the interpreter queue.`,
+        language: s.locale,
+      });
+      pushAudit(
+        s,
+        "gate",
+        "IntakeMe gate",
+        `Gate G1 closed (language_unmet) — all tracks capped at A0; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        now
+      );
+      if (r.created) {
+        pushAudit(
+          s,
+          "exception",
+          "IntakeMe session engine",
+          `Exception ${r.ex.id} opened (LANG-INTERPRETER) · owner ${r.ex.owner} · interpreter needed`,
+          now
+        );
+      }
+      pushTranscript(s, {
+        role: "ai",
+        text: L(
+          s.locale,
+          "You asked for an interpreter or another format, so we stopped the automated questions and routed your session to the interpreter queue with your context. Nothing is written to your record until the consent explanation happens in a way you understand.",
+          "Usted pidió un intérprete u otro formato, así que detuvimos las preguntas automáticas y enviamos su sesión a la cola de intérpretes con su contexto. Nada se escribe en su expediente hasta que la explicación del consentimiento ocurra de una forma que usted entienda."
+        ),
+        locale: s.locale,
+      });
+      s.updatedAt = now;
+      set({
+        sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+        exceptions: r.list,
+        counters: { ...state.counters, ex: counter.n },
+      });
+      return;
+    }
+
+    // Informed consent is never a patient checkbox: route it to the clinician for confirmation.
+    s.consents = s.consents.map((c) =>
+      c.id === "informed_consent"
+        ? {
+            ...c,
+            decision: "pending" as const,
+            version: consentDef("informed_consent").version,
+            locale: s.locale,
+          }
+        : c
+    );
+    s.gate = "G0";
+    s.gateReason = "";
+    pushAudit(
+      s,
+      "consent",
+      "IntakeMe session engine",
+      "Informed consent (anesthesia/surgical) routed to the clinician for confirmation — not captured as a patient checkbox",
+      now
+    );
+    pushTranscript(s, {
+      role: "system",
+      text: L(
+        s.locale,
+        "Informed consent for anesthesia and surgery is not a checkbox here. Your clinician will review and confirm it with you before anything is written to your record.",
+        "El consentimiento informado para anestesia y cirugía no es una casilla aquí. Su clínico lo revisará y confirmará con usted antes de que se escriba algo en su expediente."
+      ),
+      locale: s.locale,
+    });
+    s.stepId = nextStepId(s, "preopConsent");
+    s.updatedAt = now;
+    set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
+  },
+
+  submitPreopTelehealthConsent: (sessionId, decision, interpreterNeeded) => {
+    const state = get();
+    const raw = state.sessions.find((s) => s.id === sessionId);
+    if (!raw) return;
+    const s = cloneSession(raw);
+    if (s.stepId !== "preopTelehealthConsent" || s.status === "written") return;
+    const now = new Date().toISOString();
+    const counter = { n: state.counters.ex };
+    const def = consentDef("telehealth");
+    s.consents = s.consents.map((c) =>
+      c.id === "telehealth"
+        ? {
+            ...c,
+            decision,
+            version: def.version,
+            locale: s.locale,
+            signer: decision === "signed" ? s.patientName : undefined,
+            at: decision === "signed" ? now : undefined,
+          }
+        : c
+    );
+    s.flags.interpreterNeeded = interpreterNeeded;
+
+    if (interpreterNeeded) {
+      s.gate = "G1";
+      s.gateReason = "language_unmet";
+      s.status = "handoff";
+      const r = withException(s, state.exceptions, state.exceptionOwners, "LANG-INTERPRETER", counter, {
+        at: now,
+        detail: `Interpreter or accessible format requested for the telehealth consent explanation (${s.id}). Automated questioning stopped; full context kept with the interpreter queue.`,
+        language: s.locale,
+      });
+      pushAudit(
+        s,
+        "gate",
+        "IntakeMe gate",
+        `Gate G1 closed (language_unmet) — all tracks capped at A0; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        now
+      );
+      if (r.created) {
+        pushAudit(
+          s,
+          "exception",
+          "IntakeMe session engine",
+          `Exception ${r.ex.id} opened (LANG-INTERPRETER) · owner ${r.ex.owner} · interpreter needed`,
+          now
+        );
+      }
+      pushTranscript(s, {
+        role: "ai",
+        text: L(
+          s.locale,
+          "You asked for an interpreter or another format, so we stopped the automated questions and routed your session to the interpreter queue with your context. Nothing is written to your record until the consent explanation happens in a way you understand.",
+          "Usted pidió un intérprete u otro formato, así que detuvimos las preguntas automáticas y enviamos su sesión a la cola de intérpretes con su contexto. Nada se escribe en su expediente hasta que la explicación del consentimiento ocurra de una forma que usted entienda."
+        ),
+        locale: s.locale,
+      });
+      s.updatedAt = now;
+      set({
+        sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+        exceptions: r.list,
+        counters: { ...state.counters, ex: counter.n },
+      });
+      return;
+    }
+
+    if (decision !== "signed") {
+      const declined = decision === "declined";
+      s.gate = "G1";
+      s.gateReason = declined ? "consent_declined" : "consent_missing";
+      s.status = "blocked";
+      s.writeBack = undefined;
+      const reason: ExceptionReason = declined ? "CONSENT-DECLINED" : "CONSENT-MISSING";
+      const r = withException(s, state.exceptions, state.exceptionOwners, reason, counter, {
+        at: now,
+        detail: declined
+          ? "Telehealth consent declined — gate G1 stops the telehealth check-in; nothing written back or triggered."
+          : "Telehealth consent still pending — gate G1 stops the telehealth check-in until it is signed.",
+        language: s.locale,
+      });
+      pushAudit(
+        s,
+        "gate",
+        "IntakeMe gate",
+        `Gate G1 closed (${s.gateReason}) — telehealth check-in stopped; nothing written back${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        now
+      );
+      if (r.created) {
+        pushAudit(
+          s,
+          "exception",
+          "IntakeMe session engine",
+          `Exception ${r.ex.id} opened (${reason}) · owner ${r.ex.owner}`,
+          now
+        );
+      }
+      pushTranscript(s, {
+        role: "ai",
+        text: L(
+          s.locale,
+          declined
+            ? "Telehealth consent was declined, so we stopped the telehealth check-in. Nothing is written to your record. Telehealth consent is required for a video visit — sign it to continue, or a staff member can explain your options."
+            : "Telehealth consent is still missing, so the telehealth check-in is paused. Telehealth consent is required for a video visit — sign it to continue, or a staff member can help.",
+          declined
+            ? "Se rechazó el consentimiento para telesalud, así que detuvimos el registro de telesalud. Nada se escribe en su expediente. El consentimiento para telesalud es obligatorio para una visita por video: fírmelo para continuar o un miembro del personal le explicará sus opciones."
+            : "Aún falta el consentimiento para telesalud, así que el registro de telesalud está en pausa. El consentimiento para telesalud es obligatorio para una visita por video: fírmelo para continuar o un miembro del personal puede ayudarle."
+        ),
+        locale: s.locale,
+      });
+      s.updatedAt = now;
+      set({
+        sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+        exceptions: r.list,
+        counters: { ...state.counters, ex: counter.n },
+      });
+      return;
+    }
+
+    s.gate = "G0";
+    s.gateReason = "";
+    const exceptions = resolveOpenExceptions(
+      s,
+      state.exceptions,
+      ["CONSENT-DECLINED", "CONSENT-MISSING"],
+      "Telehealth consent signed — gate G1 reopened to G0.",
+      "IntakeMe session engine",
+      now
+    );
+    pushAudit(s, "consent", "Patient", `Consent "Telehealth consent" signed · ${def.version} · ${s.locale}`, now);
+    pushTranscript(s, {
+      role: "system",
+      text: L(
+        s.locale,
+        "Telehealth consent recorded. Continuing with your telehealth check-in.",
+        "Consentimiento para telesalud registrado. Continuamos con su registro de telesalud."
+      ),
+      locale: s.locale,
+    });
+    s.stepId = nextStepId(s, "preopTelehealthConsent");
+    s.updatedAt = now;
+    set({
+      sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+      exceptions,
+    });
+  },
+
+  reopenPreopConsent: (sessionId) => {
+    const state = get();
+    const raw = state.sessions.find((s) => s.id === sessionId);
+    if (!raw || raw.scenario !== "preop" || raw.status !== "blocked") return;
+    const s = cloneSession(raw);
+    const now = new Date().toISOString();
+    s.status = "in_progress";
+    s.stepId = "preopTelehealthConsent";
+    pushAudit(s, "session", "Patient", "Reopened telehealth consent step to review and sign", now);
+    s.updatedAt = now;
+    set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
+  },
+
   submitPatientReview: (sessionId) => {
     const state = get();
     const raw = state.sessions.find((s) => s.id === sessionId);
@@ -817,6 +1154,82 @@ export const useApp = create<AppState>()((set, get) => ({
     const s = cloneSession(raw);
     if (s.status === "written") return;
     const now = new Date().toISOString();
+
+    if (s.scenario === "preop") {
+      if (s.stepId !== "preopReview") return;
+      const mode = String(s.answers.preopMode?.value ?? "inperson");
+      if (mode === "telehealth") {
+        if (s.gate !== "G0") return;
+        const wbId = `WB-${state.counters.wb}`;
+        const wb = makeWriteBack(s, wbId, "staged", now);
+        s.writeBack = wb;
+        s.status = "staged";
+        s.updatedAt = now;
+        pushAudit(
+          s,
+          "writeback",
+          "IntakeMe session engine",
+          `Telehealth check-in submitted — ${wb.fields.length} fields staged for front-desk confirmation · audit ${wbId}`,
+          now
+        );
+        pushTranscript(s, {
+          role: "system",
+          text: L(
+            s.locale,
+            "Submitted. Your telehealth check-in is staged for front-desk confirmation — nothing is written to your record until a staff member confirms.",
+            "Enviado. Su registro de telesalud está preparado para la confirmación de recepción; nada se escribe en su expediente hasta que un miembro del personal lo confirme."
+          ),
+          locale: s.locale,
+        });
+        set({
+          sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
+          counters: { ...state.counters, wb: state.counters.wb + 1 },
+        });
+        return;
+      }
+
+      // In-person pre-op: pending-confirmation record for nurse review; informed consent routed to clinician
+      const record = buildPreopRecord(s);
+      s.clinical = record;
+      s.status = "pending_review";
+      s.stepId = "preopReview";
+      s.consents = s.consents.map((c) =>
+        c.id === "informed_consent"
+          ? {
+              ...c,
+              decision: "pending" as const,
+              version: consentDef("informed_consent").version,
+              locale: s.locale,
+            }
+          : c
+      );
+      s.updatedAt = now;
+      pushAudit(
+        s,
+        "session",
+        "IntakeMe session engine",
+        `Pre-op intake submitted as pending-confirmation record · ${record.items.length} items · T3 / V0 / A0 — nurse review and clinician confirmation required`,
+        now
+      );
+      pushAudit(
+        s,
+        "consent",
+        "IntakeMe session engine",
+        "Informed consent (anesthesia/surgical) routed to the clinician for confirmation — not captured as a patient checkbox",
+        now
+      );
+      pushTranscript(s, {
+        role: "system",
+        text: L(
+          s.locale,
+          "Submitted as a pending-confirmation record. A nurse will review your pre-op answers, and a clinician will confirm your informed consent before anything is written to your record.",
+          "Enviado como un registro pendiente de confirmación. Una enfermera revisará sus respuestas preoperatorias y un clínico confirmará su consentimiento informado antes de escribir algo en su expediente."
+        ),
+        locale: s.locale,
+      });
+      set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
+      return;
+    }
 
     if (s.scenario === "clinical") {
       if (!["clinicalReview"].includes(s.stepId) && s.status !== "in_progress") return;
@@ -890,6 +1303,7 @@ export const useApp = create<AppState>()((set, get) => ({
     if (!raw || raw.status !== "in_progress") return;
     const canContinue =
       raw.stepId === "intro" ||
+      raw.stepId === "preopIntro" ||
       (raw.stepId === "eligibility" && raw.eligibility?.status === "active");
     if (!canContinue) return;
     const s = cloneSession(raw);
@@ -911,6 +1325,14 @@ export const useApp = create<AppState>()((set, get) => ({
         "verification",
         "IntakeMe session engine",
         "Eligibility active — patient continued to next step",
+        now
+      );
+    } else if (from === "preopIntro") {
+      pushAudit(
+        s,
+        "session",
+        "IntakeMe session engine",
+        `Pre-op / telehealth staged intake started${s.onFile?.surgeryDate ? ` · triggered by surgery date ${s.onFile.surgeryDate}` : ""}`,
         now
       );
     } else {
@@ -1412,11 +1834,12 @@ export const useApp = create<AppState>()((set, get) => ({
   advanceClinical: (sessionId) => {
     const state = get();
     const raw = state.sessions.find((s) => s.id === sessionId);
-    if (!raw || raw.scenario !== "clinical" || !raw.clinical) return;
+    if (!raw || !["clinical", "preop"].includes(raw.scenario) || !raw.clinical) return;
     if (raw.status === "written") return;
     const s = cloneSession(raw);
     const now = new Date().toISOString();
     const c = s.clinical!;
+    const isPreop = s.scenario === "preop";
     if (c.stage === "pending") {
       c.stage = "structured";
       c.items = c.items.map((it) => ({ ...it, verify: "V3" as Verify }));
@@ -1424,21 +1847,42 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "verification",
         "M. Okafor · MA",
-        `MA/nurse reviewed and structured the pending record (${c.items.length} items) · T2 / V3 / A2 — still patient-reported until a clinician confirms`,
+        isPreop
+          ? `MA/nurse reviewed and structured the pending pre-op record (${c.items.length} items) · T3 / V3 / A2 — still pending until the clinician confirms the record and informed consent`
+          : `MA/nurse reviewed and structured the pending record (${c.items.length} items) · T2 / V3 / A2 — still patient-reported until a clinician confirms`,
         now
       );
       pushTranscript(s, {
         role: "system",
         text: L(
           s.locale,
-          "A medical assistant structured your answers for clinician review. They are still pending confirmation and not yet a clinical fact.",
-          "Un asistente médico organizó sus respuestas para revisión clínica. Aún están pendientes de confirmación y no son un hecho clínico."
+          isPreop
+            ? "A nurse structured your pre-op answers for clinician review. Informed consent is still waiting for the clinician to confirm it."
+            : "A medical assistant structured your answers for clinician review. They are still pending confirmation and not yet a clinical fact.",
+          isPreop
+            ? "Una enfermera organizó sus respuestas preoperatorias para revisión clínica. El consentimiento informado aún espera la confirmación del clínico."
+            : "Un asistente médico organizó sus respuestas para revisión clínica. Aún están pendientes de confirmación y no son un hecho clínico."
         ),
         locale: s.locale,
       });
     } else if (c.stage === "structured") {
       c.stage = "confirmed";
       c.items = c.items.map((it) => ({ ...it, verify: "V4" as Verify }));
+      if (isPreop) {
+        // Clinician confirms the anesthesia/surgical informed consent — never captured as a patient checkbox.
+        s.consents = s.consents.map((cn) =>
+          cn.id === "informed_consent"
+            ? {
+                ...cn,
+                decision: "signed" as const,
+                version: consentDef("informed_consent").version,
+                locale: s.locale,
+                signer: "Dr. S. Patel · Clinician",
+                at: now,
+              }
+            : cn
+        );
+      }
       s.status = "staged";
       const wbId = `WB-${state.counters.wb}`;
       s.writeBack = makeWriteBack(s, wbId, "staged", now);
@@ -1446,22 +1890,30 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "verification",
         "Dr. S. Patel · Clinician",
-        `Clinician confirmed ${c.items.length} clinical items · T2 / V4 / A3 — clinical fact; pending write-back`,
+        isPreop
+          ? `Clinician confirmed ${c.items.length} pre-op items (T3 / V4) and confirmed informed consent (anesthesia/surgical, clinician-confirmed — never a patient checkbox) · A3 — pending write-back`
+          : `Clinician confirmed ${c.items.length} clinical items · T2 / V4 / A3 — clinical fact; pending write-back`,
         now
       );
       pushAudit(
         s,
         "writeback",
         "IntakeMe session engine",
-        `Clinical prep summary staged for write-back · audit ${wbId}`,
+        isPreop
+          ? `Pre-op summary + confirmed informed consent staged for write-back · audit ${wbId}`
+          : `Clinical prep summary staged for write-back · audit ${wbId}`,
         now
       );
       pushTranscript(s, {
         role: "system",
         text: L(
           s.locale,
-          "A clinician confirmed your clinical record. It is now ready to be written to your chart.",
-          "Un clínico confirmó su registro clínico. Ahora está listo para escribirse en su expediente."
+          isPreop
+            ? "A clinician confirmed your pre-op record and your informed consent. It is now ready to be written to your chart."
+            : "A clinician confirmed your clinical record. It is now ready to be written to your chart.",
+          isPreop
+            ? "Un clínico confirmó su registro preoperatorio y su consentimiento informado. Ahora está listo para escribirse en su expediente."
+            : "Un clínico confirmó su registro clínico. Ahora está listo para escribirse en su expediente."
         ),
         locale: s.locale,
       });
@@ -1481,11 +1933,16 @@ export const useApp = create<AppState>()((set, get) => ({
     const raw = state.sessions.find((s) => s.id === sessionId);
     if (!raw || raw.status === "written") return;
     if (raw.gate !== "G0") return;
-    if (raw.scenario === "clinical" && raw.clinical?.stage !== "confirmed") return;
+    if (
+      (raw.scenario === "clinical" || (raw.scenario === "preop" && raw.clinical)) &&
+      raw.clinical?.stage !== "confirmed"
+    )
+      return;
     if (raw.scenario === "consent" && raw.writeBack?.status !== "staged") return;
     if (
       raw.scenario === "new-patient" ||
-      raw.scenario === "established"
+      raw.scenario === "established" ||
+      raw.scenario === "preop"
     ) {
       if (raw.writeBack?.status !== "staged" && raw.writeBack?.status !== "failed") return;
     }

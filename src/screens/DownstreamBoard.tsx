@@ -418,6 +418,24 @@ function deriveCells(s: IntakeSession): {
     rooming = s.status === "written" || s.status === "staged"
       ? { text: s.status === "written" ? "Rooming queue updated" : "Staged for rooming queue", tone: s.status === "written" ? "good" : "info", sub: "delta only · unchanged fields skipped" }
       : { text: "—", tone: "muted" };
+  } else if (s.scenario === "preop") {
+    if (s.status === "written") {
+      rooming = {
+        text: "Pre-op queue notified",
+        tone: "good",
+        sub: s.answers.preopMode?.value === "telehealth" ? "telehealth check-in complete" : "NPO + ride acknowledged · informed consent on file",
+      };
+    } else if (s.status === "staged") {
+      rooming = { text: "Staged for pre-op queue", tone: "info", sub: "awaiting front-desk confirmation" };
+    } else if (s.clinical?.stage === "confirmed") {
+      rooming = { text: "Clinician-confirmed · V4", tone: "info", sub: "record + informed consent confirmed" };
+    } else if (s.clinical?.stage === "structured") {
+      rooming = { text: "Nurse-structured · V3", tone: "warn", sub: "awaiting clinician confirmation" };
+    } else if (s.status === "pending_review") {
+      rooming = { text: "Pending nurse review", tone: "warn", sub: "V0 · informed consent routed to clinician" };
+    } else {
+      rooming = { text: "—", tone: "muted" };
+    }
   } else {
     rooming = { text: "—", tone: "muted" };
   }
@@ -437,6 +455,8 @@ function deriveCells(s: IntakeSession): {
     consent = { text: `${signed} consent items on file`, tone: "good", sub: "version + language stored" };
   } else if (s.status === "staged" && s.scenario === "consent") {
     consent = { text: `${signed} signed · staged`, tone: "info", sub: "awaiting compliance confirm" };
+  } else if (s.scenario === "preop" && s.status === "pending_review") {
+    consent = { text: "Informed consent · routed to clinician", tone: "warn", sub: "never a patient checkbox — clinician confirms" };
   } else if (s.status === "staged" || s.status === "pending_review") {
     consent = { text: `${signed} signed in session`, tone: "info" };
   } else if (signed > 0) {
@@ -464,6 +484,8 @@ function consentName(id: string): string {
       return "Financial policy";
     case "telehealth":
       return "Telehealth consent";
+    case "informed_consent":
+      return "Informed consent";
     default:
       return id;
   }
