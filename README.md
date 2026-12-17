@@ -57,38 +57,6 @@ This prototype turns that into a working loop you can click through:
 | **Rules & mappings** | Admin / Compliance | Interactive rule matrix; consent requirements (live); verification threshold; exception routing; field-to-consumer write-back registry with customization-ratio gauge and >30% No-Go warning |
 | **Audit & quality** | Admin / Compliance | Live POC KPI cards, consent version/language coverage, failure clusters, configuration suggestions with Proposed → Shadow validated → Signed off workflow, searchable audit explorer |
 
-## Walkthroughs to run now
-
-1. **New-patient registration, Spanish switch, branching, eligibility exception, write-back** — start the patient demo, pick *Español*. The demo walkthrough uses a minor date of birth so the caregiver authority branch appears before address, then picks Aetna and *No — someone else is the policyholder* to show the subscriber fields. For the clean path use a valid member ID (`AET4820193` for Aetna PPO). For the exception path use any other format-valid ID (e.g. `AET48201`): the 271 returns inactive → exception + handoff → open the Agent workspace, take over, correct the member ID, re-run 270/271 → confirm & write back. All IDs ending in `999` simulate a timeout.
-2. **Clinical intake: form grid + conversation** — medication grid, open “What brings you in today?” conversation with a red-flag follow-up, body-map picker, allergy grid, then the two-week screener; an answer at or above the cutoff inserts the escalation acknowledgment and flags the clinical queue → pending-confirmation record. In the Agent workspace: MA/nurse structures (`V3 · A2`), clinician confirms (`V4 · A3`), then write-back.
-3. **Established-patient SMS update** — on-file cards with *Still correct / Change*; only changed fields are staged, then the delta goes to the rooming queue.
-4. **Pre-op and telehealth staged intake with consent** — start the *Pre-op / telehealth* demo (S-2105). Pick in-person: health changes in conversation, meds/allergies grids, NPO checklist + ride home; informed consent is **routed to the clinician, never a checkbox**; submit → nurse structures (V3 · A2) → clinician confirms record + informed consent (V4 · A3) → write-back. Or pick telehealth: emergency address, tech check, privacy questions, then telehealth consent — declining or missing it closes gate G1 and stops the check-in (reopen with *Review telehealth consent*). Choosing “Another language — I need an interpreter” routes to the interpreter queue. Seeded `S-2057 Alan Whitaker` is already a pending pre-op record for the nurse/clinician workflow.
-5. **Consent center: pre-op / telehealth & language access** — four separate patient consent cards plus the clinician-confirmed informed-consent card; optional telehealth can be declined without blocking; request an interpreter to close gate `G1` and route to interpreter services.
-6. **Declined consent closes gate G1** — decline *Consent to treat* → gate G1 blocks everything, an exception opens with an owner; sign it again → gate reopens, submit, confirm, write back.
-
-Also try: choose *Another language — I need an interpreter* at the language step → gate G1 and interpreter queue with context intact; enter a child's date of birth → caregiver authority fields before consents; answer *No — someone else is the policyholder* → subscriber name/DOB/relationship fields; pick *More than half the days* or *Nearly every day* on the clinical screener → escalation step and clinical-queue review; pause & resume mid-session, switching language mid-session, making *Telehealth consent* required in **Rules & mappings** (the consent center gate stays closed until it is signed), and overriding **Chief complaint** or **Medications** modality in the **Intake builder** before starting the clinical demo.
-
-## How it is built
-
-- **One pure rule function** — `resolveAction(track, verify, gate)` in `src/rules.ts` is the single source of truth behind every “allowed action” label in the UI.
-- **One session record** — `IntakeSession` (`src/types.ts`) is the spine: answers (with track, verify, locale, source, timestamp), consent items, eligibility result, transcript, exceptions, audit log, write-back and clinical state all hang off it.
-- **Deterministic scripted engine** — `src/flows.ts` defines the question bank, bilingual copy, validators and `when` branching; `src/store.ts` (Zustand) implements answer-driven branching (minor/caregiver authority, subscriber fields, pre-op/telehealth, screener escalation, interpreter routing), the session engine, consent gate, eligibility, takeover, clinical workflow, write-back and quality loop. No LLM calls; the same input always produces the same result.
-- **Seeded dataset + fresh demo sessions** — `src/seed.ts` builds ~17 realistic sessions (written, staged, failed write-back, handoff, blocked, pre-op pending review) plus five fresh demo sessions (`S-2101`–`S-2105`) that reset independently. “Reset demo data” in the sidebar rebuilds everything.
-
-```
-src/
-  types.ts            domain types
-  rules.ts            rule matrix, payers, consents, exception catalog, field map
-  flows.ts            bilingual question bank, validators, branching
-  engine.ts           eligibility, consent gate, write-back/clinical builders, helpers
-  seed.ts             simulated sessions, exceptions and quality suggestions
-  store.ts            Zustand store + all actions (patient, consent, agent, ops, admin)
-  components/ui.tsx   shared chips, cards, toggles, header
-  screens/            Overview, PatientSession, ConsentCenter, AgentWorkspace,
-                      ExceptionQueue, DownstreamBoard, IntakeBuilder, RulesConsole,
-                      AuditQuality
-```
-
 ## PDD scope notes
 
 - **POC framing** — the eight-week POC is scoped to the administrative track (T1) plus consent gates (T4). Clinical (T2) and staged (T3) flows are implemented in the prototype so the four-track data model and rule matrix can be demonstrated; in the PDD they enter live only after their Phase 5–6 gates. The builder marks pre-op/telehealth questions as a gated template pool.
