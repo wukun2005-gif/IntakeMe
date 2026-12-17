@@ -1,6 +1,8 @@
 # IntakeMe
 
-> **Try the live app → [https://intakeme-demo.vercel.app/](https://intakeme-demo.vercel.app/)**
+> **▶ Full video demo → [https://youtu.be/I6Qp5rRlLd0](https://youtu.be/I6Qp5rRlLd0)** · **Try the live app → [https://intakeme-demo.vercel.app/](https://intakeme-demo.vercel.app/)**
+
+![IntakeMe one-click demos — captions and voiceover](public/demo-intro.gif)
 
 **Unified, verified intake sessions for ambulatory access centers** — an interactive, in-browser prototype of the product design document *PDD | IntakeMe v0.3* (Dec 2026, Kun Wu).
 
