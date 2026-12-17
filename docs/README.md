@@ -10,8 +10,6 @@
 | [Market Research Report (English)](research-report-en.md) | English | Full English version of the research report. |
 | [产品设计文档 PDD v0.3](pdd-intake-me.md) | English | Unified, verified intake sessions for ambulatory access centers — 产品设计方案。 |
 
-> 调研报告在 2026-12 完成 groundedness / fact-check 核验，修正了 7 处数字、链接与无法证实的结论；详见[核验报告](verification-report-2026-12-16.md)。
-
 ## 原始 Word 文件 · Download .docx
 
 需要可编辑的 Word 原件请下载：

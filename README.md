@@ -12,7 +12,7 @@ All documents render inline on GitHub (tables, figures and links intact); Word o
 
 - **[Market research report — 中文](docs/research-report-cn.md)** · [English](docs/research-report-en.md)
 - **[Product design document — PDD v0.3](docs/pdd-intake-me.md)**
-- [Fact-check / verification report (Dec 2026)](docs/verification-report-2026-12-16.md) · [All documents & .docx downloads →](docs/README.md)
+- [All documents & .docx downloads →](docs/README.md)
 
 > **Simulated data only.** Every patient, payer response, write-back, audit event and metric runs in your browser with fictional data. There is no backend, no API keys and no real PHI. IntakeMe is not a medical device and does not diagnose, recommend treatment, promise prior-authorization approval, guarantee coverage or guarantee claim payment.
 
@@ -32,40 +32,6 @@ npm run tts      # regenerate demo narration clips from src/demo/captions.json
 ```
 
 Everything is a single Vite + React + TypeScript + Tailwind app. No services, keys or `.env` needed.
-
-## One-click demos (captions + voiceover)
-
-Every walkthrough card on the **Overview** page has a **One-click demo · captions & voice** button, and **Play all 5 demos** runs the five PDD scenarios back to back. Each demo plays the real app (real clicks, real store state) with:
-
-- an opening agenda card listing the five walkthroughs, the current one lit;
-- a fake cursor that clicks the actual controls (options, sample answer, Sign, Take over, Re-run 270/271, Confirm & write back …);
-- a caption band plus a pre-generated English voiceover clip for every beat, a highlight ring on whatever the caption is naming — the scripts follow the current PDD v0.3 answer-driven branches (minor caregiver authority, subscriber fields, language/interpreter routing, screener escalation);
-- a bottom playback bar: pause/play (`Space`), single-step (`→`) when paused, speed (1×/2×/4×), restart, stop (`Esc`), beat progress and queue position.
-
-The architecture is ported from the sibling `mailAutopilotForFS` demo (same director → captions → voice clip lockstep), not rebuilt from scratch:
-
-```
-src/demo/
-  types.ts        beat model (tooltip / cursor / open / goto / wait)
-  scripts.ts      the five walkthrough scripts (src/demo/scripts.ts)
-  captions.json   caption + narration text, one entry per key
-  agenda.ts       opening agenda card rows
-  demoStore.ts    reactive playback state (status, beat, cursor, highlight)
-  narration.ts    plays public/tts/en/<key>.mp3 in lockstep and checks caption hashes
-  runner.ts       director: reset → screen switch → cursor/caption beats → play-all queue
-src/components/demo/
-  AgendaCard.tsx  opening agenda card
-  FakeCursor.tsx  fake pointer + caption band
-  DemoControlBar.tsx  bottom transport bar + keyboard shortcuts
-tts/
-  generate.py     Kokoro voiceover synthesis + manifest + transcript
-  generate.sh     reuses tts/.local or ../mailAutopilotForFS/tts/.local
-  transcript.en.md
-public/tts/en/    generated mp3 clips (one per caption key)
-public/tts/manifest.json  caption hash per clip (stale-clip guard)
-```
-
-Voice clips are generated offline with Kokoro (`af_heart`, Apache-2.0) through the same local stack as the `mailAutopilotForFS` demo. If the sibling project's `tts/.local` exists, `npm run tts` reuses it as-is; otherwise run `bash scripts/setup-local-tts.sh` once (needs `ffmpeg`). Edit a caption in `src/demo/captions.json`, run `npm run tts`, and only that clip is re-synthesised; if a caption changes without regenerating, the app detects the hash mismatch and falls back to caption-only rather than playing stale audio.
 
 ## What this is
 
