@@ -6,9 +6,11 @@ node_modules/
 dist/
 dist-*/
 .vite/
+.vercel/
 
 # local / env
 .env
+tts/.local/
 .env.*
 !.env.example
 *.local
@@ -25,6 +27,11 @@ dist-*/
 !public/**/*.png
 !public/**/*.svg
 *.bak-*
+
+# published docs: allow rendered doc images and source docx under docs/ so the
+# GitHub reader shows full content (images must be tracked or figures break)
+!docs/assets/**/*.png
+!docs/downloads/*.docx
 
 # agent / tooling internals
 .workbuddy/
@@ -49,3 +56,5 @@ raw ideas.txt
 .translate_guide.md
 .wtexts.json
 pdd-assets/
+.vercel
+.env*
