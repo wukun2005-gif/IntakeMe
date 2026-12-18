@@ -62,61 +62,53 @@ Confirmed and committed with an audit ID, field count and mapped downstream trig
 
 The downstream board reads the same session record: registration, eligibility, write-back and audit ID, for Maria and every other patient.
 
-## cl.intro · audio 7.8s
+## cl.intro · audio 9.3s
 
-James Whitfield opens a clinical pre-visit. His identity and coverage are already on file, so neither is asked again.
+James has a clinical visit coming up. His name, date of birth and insurance are already on file, so the visit starts without asking for them again.
 
-## cl.meds · audio 6.8s
+## cl.meds · audio 6.9s
 
-Medications use a check-box grid. A structured list is faster and safer here than free conversation.
+He holds up a pill bottle. The camera reads the label and adds the medicine to the record. He checks that it matches.
 
-## cl.conversation · audio 7.7s
+## cl.bodymap · audio 4.4s
 
-Open questions switch to conversation. James describes chest tightness spreading to his right arm in his own words.
+He points to his chest and right arm. The body map marks both spots.
 
-## cl.followup · audio 4.9s
+## cl.allergies · audio 5.3s
 
-Follow-up questions pin down onset and radiation with structured answers.
+Allergies is a short grid. His answer goes into the same record as everything else.
 
-## cl.bodymap · audio 4.5s
+## cl.screener · audio 7.0s
 
-A body map marks where he feels it most. He taps the chest and right arm.
+A two-week safety screener comes next. His answer is above the cutoff, so a nurse will review it before the visit.
 
-## cl.allergies · audio 6.2s
+## cl.escalation · audio 6.7s
 
-Allergies return to the form grid. Lists and free-text answers share one session and one record.
+The cutoff adds a review step. It isn't a diagnosis, and someone on the care team checks it before the visit.
 
-## cl.screener · audio 10.4s
+## cl.review · audio 5.5s
 
-A two-week screener asks how often he has felt little interest or pleasure. He says more than half the days, which meets the escalation cutoff and selects the next step.
+The visit summary is ready. Nothing goes into his chart until a clinician confirms it.
 
-## cl.escalation · audio 11.8s
+## cl.pending · audio 6.6s
 
-The cutoff adds an escalation step, flagged for the clinical queue on submission. A care-team member reviews it before the visit. It is not a diagnosis or automated triage.
+Submitted for review. A nurse or clinician will go through each item before it becomes part of his record.
 
-## cl.review · audio 7.1s
+## cl.structure · audio 7.2s
 
-The record is staged as pending confirmation. It becomes a clinical fact only after a clinician reviews it.
+In the agent workspace, the medical assistant sorts each answer into a structured item. The record stays pending.
 
-## cl.pending · audio 9.4s
+## cl.confirm · audio 5.0s
 
-Submitted as pending confirmation. A red-flag answer and a screener at or above the cutoff go to the clinical queue for a person to review.
+A clinician confirms the record. That step turns the answers into clinical facts.
 
-## cl.structure · audio 7.9s
+## cl.writeback · audio 4.6s
 
-In the agent workspace, the medical assistant structures each item. The record stays pending until a clinician confirms it.
+One last check. The assistant confirms and writes the summary to the chart.
 
-## cl.confirm · audio 6.6s
+## cl.written · audio 3.9s
 
-A clinician confirms the record. That makes it a clinical fact, and write-back is staged with an audit ID.
-
-## cl.writeback · audio 6.1s
-
-One more human checkpoint: confirm and write back the prep summary, then notify the rooming queue.
-
-## cl.written · audio 5.7s
-
-Committed with an audit ID. Structure, confirmation and commit are all on the audit trail.
+Written back with an audit ID. The rooming queue gets the summary.
 
 ## es.onfile · audio 8.2s
 
@@ -358,58 +350,38 @@ In the agent workspace, staff see both card sides, the extracted fields with OCR
 
 Confirmation commits the registration with its audit ID and triggers. The photos stay as session media, and only confirmed fields reach the chart.
 
-## cl.memory · audio 13.0s
+## cl.memory · audio 10.2s
 
-James Whitfield is back. His plan is still active, checked six days ago. The system also kept how he answers best: short questions and time to think. Both are on screen so he can see what is kept.
+James is back. His plan is still active and was checked six days ago. The system also kept how he likes to answer: short questions, and time to think.
 
-## cl.memoryCorrect · audio 11.1s
+## cl.memoryCorrect · audio 10.7s
 
-One remembered word was wrong. He calls a water pill his blood pressure medicine. The fix is saved in his own words and stamped today, so the next visit starts with the right name.
+One word on file was wrong. He calls his blood pressure pill a water pill. The fix is saved the way he says it and dated today, so next time the right name shows up.
 
-## cl.connect · audio 11.4s
+## cl.invite · audio 4.6s
 
-The system says why it is asking and tells James he can stop at any time. The six phases stay in this order in every session. The words inside them change with the patient.
+One open question starts the visit, and James answers in his own words.
 
-## cl.invite · audio 6.6s
+## cl.respond · audio 8.9s
 
-One open question, then James answers in his own words. The system waits before it asks anything else.
+He says two weeks of tightness on the stairs, and mentions his neck. The assistant writes the neck down as his guess and asks what makes him think so.
 
-## cl.respond · audio 9.2s
+## cl.close · audio 5.9s
 
-The system plays back what it heard. Chest tightness that started last week and gets worse on the stairs. James can correct it before it goes further.
+The assistant says what happens next. James knows a nurse will see the summary before his visit.
 
-## cl.belief · audio 9.3s
+## cv.rephrase · audio 5.8s
 
-When James offers a guess about what is wrong, the system keeps it as his view. It asks what makes it feel that way instead of treating the guess as a fact.
+James asks her to repeat the question. She takes it slower and asks again in simpler words.
 
-## cl.clarify · audio 10.0s
+## cv.correct · audio 6.4s
 
-The system picks the question that closes the most gaps and asks one thing at a time. It gets the onset and the location before it moves to a new topic.
+He catches his own slip and says right arm. The record changes to match, and the next question follows it.
 
-## cl.team · audio 7.5s
+## cv.skip · audio 5.0s
 
-Three jobs sit behind the one voice James hears. One listens, one writes the record, one looks for what is still missing.
+He would rather not talk about family history today. She marks it skipped and moves on.
 
-## cl.check · audio 7.8s
+## cv.leave · audio 5.4s
 
-The system reads back the draft and James can correct any line. What he says here changes the record before anyone signs it.
-
-## cl.close · audio 8.3s
-
-The system tells James what happens next and what the nurse will see. The record leaves this conversation ready for a person to review.
-
-## cv.rephrase · audio 7.5s
-
-James hesitates and asks her to repeat the question. She says take your time, then asks the same thing in simpler words.
-
-## cv.correct · audio 7.5s
-
- James said left arm, then corrected himself to right. The assistant changes the record and asks when it moved sides.
-
-## cv.skip · audio 6.2s
-
-He would rather skip family history. She marks it skipped and moves on. It stays on the list for later.
-
-## cv.leave · audio 6.8s
-
-He has to go. She asks the one question that still matters and sends the rest by text, so nothing is lost.
+He has to leave soon. The visit wraps up with a summary, and the rest goes to his care team.

@@ -1,30 +1,43 @@
-// The real consult for walkthrough 2. Turns are revealed one at a time by the
-// demo director (`convTurn`), so the viewer watches the patient say something
-// and the assistant adapt its next line. Phase boundaries are drawn inside the
-// transcript. The next reply (voice, choice, body map, review) renders in the
-// same card through `children`, so nothing sits below the conversation.
+// The real consult for walkthrough 2. Every question and answer is a turn in
+// the transcript, revealed one at a time by the demo director (`convTurn`).
+// The active intake step renders its answer controls at the end while its
+// question turn is on screen, so the question stays in the thread after it is
+// answered.
 import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { Check, ImagePlus, PauseCircle, RotateCcw } from "lucide-react";
 import { useDemoStore } from "../../demo/demoStore.ts";
 import { CONVO_TURNS, PHASE_MARKERS } from "../../demo/conversation.ts";
+import { getStep } from "../../flows.ts";
 
 function noteIcon(note: string) {
-  if (/Photo|medicine/i.test(note)) return <ImagePlus className="h-3 w-3" />;
-  if (/skipped|deferred|Cut to/i.test(note)) return <PauseCircle className="h-3 w-3" />;
-  if (/Corrected/i.test(note)) return <RotateCcw className="h-3 w-3" />;
+  if (/Photo/i.test(note)) return <ImagePlus className="h-3 w-3" />;
+  if (/skipped/i.test(note)) return <PauseCircle className="h-3 w-3" />;
+  if (/Corrected|right arm/i.test(note)) return <RotateCcw className="h-3 w-3" />;
   return <Check className="h-3 w-3" />;
 }
 
-export default function AdaptiveConversation({ children }: { children?: ReactNode }) {
+export default function AdaptiveConversation({
+  children,
+  currentStepId,
+}: {
+  children?: ReactNode;
+  currentStepId?: string;
+}) {
   const turn = useDemoStore((s) => s.convTurn);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [turn]);
+  }, [turn, currentStepId]);
 
   if (turn <= 0) return null;
   const shown = CONVO_TURNS.slice(0, turn);
+  // Answer controls appear only once this step's question turn is on screen.
+  const controlsReady =
+    !currentStepId ||
+    currentStepId === "intro" ||
+    currentStepId === "clinicalReview" ||
+    shown.some((t) => t.stepId === currentStepId);
 
   return (
     <section className="card overflow-hidden" data-demo="convo.card">
@@ -41,21 +54,23 @@ export default function AdaptiveConversation({ children }: { children?: ReactNod
       <div className="space-y-3 bg-soft/35 px-5 py-4" data-demo="convo.transcript">
         {shown.map((t, i) => {
           const markers = PHASE_MARKERS.filter((m) => m.turn === i + 1);
+          const text =
+            t.text ?? (t.stepId ? getStep(t.stepId)?.prompt.en ?? t.stepId : "");
           return (
             <Fragment key={i}>
               {markers.map((m) => (
                 <div
                   key={m.phase}
                   data-demo={`convo.phase.${m.phase.toLowerCase()}`}
-                  className="mx-auto max-w-[94%] text-center text-[11px] leading-snug text-faint"
+                  className="flex items-center gap-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint"
                 >
-                  <span className="font-semibold uppercase tracking-[0.12em]">{m.phase}</span>
-                  <span className="mx-1.5">·</span>
-                  {m.line}
+                  <span className="h-px flex-1 bg-line" />
+                  {m.phase}
+                  <span className="h-px flex-1 bg-line" />
                 </div>
               ))}
               {t.role === "system" ? (
-                <div className="mx-auto max-w-[92%] text-center text-[11.5px] text-faint">{t.text}</div>
+                <div className="mx-auto max-w-[92%] text-center text-[11.5px] text-faint">{text}</div>
               ) : (
                 <div className={t.role === "patient" ? "flex justify-end" : "flex justify-start"}>
                   <div className="max-w-[88%]">
@@ -67,7 +82,7 @@ export default function AdaptiveConversation({ children }: { children?: ReactNod
                       }
                       data-demo={`convo.turn.${i + 1}`}
                     >
-                      {t.text}
+                      {text}
                     </div>
                     {t.note && (
                       <div
@@ -84,7 +99,7 @@ export default function AdaptiveConversation({ children }: { children?: ReactNod
             </Fragment>
           );
         })}
-        {children}
+        {children && controlsReady && <div className="pt-1">{children}</div>}
         <div ref={endRef} />
       </div>
     </section>

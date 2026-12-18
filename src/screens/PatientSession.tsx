@@ -290,103 +290,6 @@ function ConversationMemory() {
   );
 }
 
-/** The behavior library from Feature 2.2, shown as a live checklist during the
- *  demo. Each chip lights when the conversation is doing that thing; the note
- *  under it says which turn or field it happened on. */
-const FW_BEHAVIORS: { group: string; items: { id: string; label: string; note: string }[] }[] = [
-  {
-    group: "Narrative quality",
-    items: [
-      { id: "belief", label: "Belief and fact kept apart", note: "Turn 2 · “I think it's just my neck” is stored as how he sees it, not as a finding." },
-      { id: "premature", label: "Early conclusion gently held", note: "Turn 4 · “It's probably nothing” is not accepted or argued with; the question gets smaller." },
-      { id: "correction", label: "A correction is heard, not scored", note: "Turn 10 · Left arm becomes right arm, and the next question follows the change." },
-    ],
-  },
-  {
-    group: "Questioning intelligence",
-    items: [
-      { id: "validate", label: "Validate, then explore", note: "Turn 3 · His words are repeated back before the next question is asked." },
-      { id: "infogain", label: "Next question chosen by what it adds", note: "Turn 5 · One question that narrows the picture most: sudden or gradual." },
-      { id: "goal", label: "Whole-session goal steers the list", note: "Turn 16 · He is tired of questions, so the list collapses to the one thing still missing." },
-    ],
-  },
-  {
-    group: "Team and rhythm",
-    items: [
-      { id: "listener", label: "A listener in the background", note: "Turn 1 · The assistant listens for meaning and fills the record itself." },
-      { id: "phases", label: "Phases are named, not hidden", note: "Each phase boundary is written into the transcript." },
-      { id: "timeline", label: "Timeline built together", note: "Turn 9 · Worse last week, better today: confirmed before it is saved." },
-      { id: "roles", label: "Listening, asking, recording split", note: "Turn 20 · The assistant says it is switching from listening to confirming." },
-    ],
-  },
-  {
-    group: "Adaptation to the person",
-    items: [
-      { id: "state", label: "Hesitation changes pace and wording", note: "Turn 7 · After “sorry, what was the question”, the same question is rephrased and slowed." },
-      { id: "multimodal", label: "Photo, voice and text in one thread", note: "Turn 12 · A pill bottle photo becomes a medicine entry inside the conversation." },
-      { id: "skip", label: "Skip is allowed, no penalty", note: "Turn 14 · Family history is skipped and stays on the list for later." },
-      { id: "defer", label: "Defer and resume, nothing lost", note: "Turn 19 · He has a minute, so only the must-ask is asked and the rest is sent by text." },
-    ],
-  },
-  {
-    group: "Memory",
-    items: [
-      { id: "fact", label: "Facts carry a source and a date", note: "Plan active, verified 6 days ago, rechecked before the visit." },
-      { id: "interaction", label: "Preferences remembered and correctable", note: "Turn 22 · He hears that his short-question preference carried over." },
-    ],
-  },
-];
-
-function BehaviorPanel() {
-  const phase = useDemoStore((s) => s.convPhase);
-  const active = useDemoStore((s) => s.fwBehavior);
-  if (!phase) return null;
-  const current = FW_BEHAVIORS.flatMap((g) => g.items).find((b) => b.id === active);
-  return (
-    <Card demo="fw.behaviors" className="p-4">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="label">What the conversation is doing</span>
-        <span className="text-[11px] text-muted">
-          {active ? "1 active" : "watching"}
-        </span>
-      </div>
-      <div className="space-y-2.5">
-        {FW_BEHAVIORS.map((g) => (
-          <div key={g.group}>
-            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">
-              {g.group}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {g.items.map((b) => (
-                <span
-                  key={b.id}
-                  data-demo={`fw.behavior.${b.id}`}
-                  className={cx(
-                    "rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
-                    active === b.id
-                      ? "border-brand-600 bg-brand-600 text-white"
-                      : "border-line bg-white text-muted"
-                  )}
-                >
-                  {b.label}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-      {current && (
-        <div
-          data-demo="fw.behavior.note"
-          className="mt-3 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-[11.5px] leading-snug text-brand-800"
-        >
-          {current.note}
-        </div>
-      )}
-    </Card>
-  );
-}
-
 function PatientBody({ session }: { session: IntakeSession }) {
   const convTurn = useDemoStore((s) => s.convTurn);
   const live = convTurn > 0;
@@ -403,16 +306,13 @@ function PatientBody({ session }: { session: IntakeSession }) {
             <ConversationRail />
           </div>
           <div className="mt-4">
-            <AdaptiveConversation />
+            <AdaptiveConversation currentStepId={session.stepId} />
           </div>
           <div className="mt-4" data-demo="terminal.card">
             <TerminalState session={session} />
           </div>
         </div>
         <div className="min-w-0" data-demo="patient.collected">
-          <div className="mb-4">
-            <BehaviorPanel />
-          </div>
           <div className="mb-4">
             <ConversationMemory />
           </div>
@@ -430,7 +330,7 @@ function PatientBody({ session }: { session: IntakeSession }) {
           <ConversationRail />
         </div>
         <div className="mt-4">
-          <AdaptiveConversation>
+          <AdaptiveConversation currentStepId={session.stepId}>
             {live && (
               <div data-demo="patient.stepCard" className="pt-1">
                 <StepRenderer session={session} />
@@ -445,9 +345,6 @@ function PatientBody({ session }: { session: IntakeSession }) {
         )}
       </div>
       <div className="min-w-0" data-demo="patient.collected">
-        <div className="mb-4">
-          <BehaviorPanel />
-        </div>
         <div className="mb-4">
           <ConversationMemory />
         </div>
@@ -686,6 +583,8 @@ function StepHeading({
   locale: Locale;
   hint?: string;
 }) {
+  const liveConsult = useDemoStore((s) => s.convTurn > 0);
+  if (liveConsult) return null;
   return (
     <div className="mb-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -1192,6 +1091,7 @@ function Bubble({
 
 function ConversationStep({ session, step, compact = false }: { session: IntakeSession; step: FlowStep; compact?: boolean }) {
   const submitAnswer = useApp((s) => s.submitAnswer);
+  const skipStep = useApp((s) => s.skipStep);
   const locale = session.locale;
   const t = (en: string, es: string) => (locale === "es" ? es : en);
   const [value, setValue] = useState("");
@@ -1231,19 +1131,18 @@ function ConversationStep({ session, step, compact = false }: { session: IntakeS
     // Conversation reply: the patient's next message, inline in the thread.
     return (
       <div className="space-y-2" data-demo={`chat.reply.${step.id}`}>
-        <div className="flex justify-start">
-          <div className="max-w-[88%]">
-            <div
-              data-demo={`chat.${step.id}.prompt`}
-              className="rounded-2xl rounded-bl-md border border-line bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink"
+        {step.skippable && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              data-demo={`action.${step.id}.skip`}
+              onClick={() => skipStep(session.id)}
+              className="btn-secondary btn-sm"
             >
-              {step.prompt[locale]}
-              {step.helper && (
-                <div className="mt-1 text-[12px] leading-snug text-muted">{step.helper[locale]}</div>
-              )}
-            </div>
+              {t("Skip for now", "Omitir por ahora")}
+            </button>
           </div>
-        </div>
+        )}
         {isChoice ? (
           <>
             <div className="flex flex-wrap justify-end gap-2">
@@ -1930,19 +1829,6 @@ function VoiceStep({ session, step, compact = false }: { session: IntakeSession;
     // with the mic inline. No separate control card.
     return (
       <div className="space-y-2" data-demo={`voice.reply.${step.id}`}>
-        <div className="flex justify-start">
-          <div className="max-w-[88%]">
-            <div
-              data-demo={`voice.${step.id}.prompt`}
-              className="rounded-2xl rounded-bl-md border border-line bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink"
-            >
-              {step.prompt[locale]}
-              {step.helper && (
-                <div className="mt-1 text-[12px] leading-snug text-muted">{step.helper[locale]}</div>
-              )}
-            </div>
-          </div>
-        </div>
         <div className="flex justify-end">
           <div className="max-w-[88%]">
             <div
@@ -2951,6 +2837,7 @@ function InsuranceCardStep({ session, step }: { session: IntakeSession; step: Fl
 }
 
 function PictureStep({ session, step }: { session: IntakeSession; step: FlowStep }) {
+  const liveConsult = useDemoStore((s) => s.convTurn > 0);
   if (step.id === "memberId") return <InsuranceCardStep session={session} step={step} />;
   const submitAnswer = useApp((s) => s.submitAnswer);
   const locale = session.locale;
@@ -3065,13 +2952,17 @@ function PictureStep({ session, step }: { session: IntakeSession; step: FlowStep
           </Chip>
         )}
       </div>
-      <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
-        {step.prompt[locale]}
-      </h2>
-      {step.helper && (
-        <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
-          {step.helper[locale]}
-        </p>
+      {!liveConsult && (
+        <>
+          <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
+            {step.prompt[locale]}
+          </h2>
+          {step.helper && (
+            <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
+              {step.helper[locale]}
+            </p>
+          )}
+        </>
       )}
 
       <div className="mt-4 grid gap-4 sm:grid-cols-[240px_minmax(0,1fr)]">
@@ -3125,7 +3016,12 @@ function PictureStep({ session, step }: { session: IntakeSession; step: FlowStep
                   );
                 })}
               </div>
-              <div className="mt-2 flex items-center justify-end border-t border-line pt-1.5">
+              <div className="mt-2 flex items-center justify-between border-t border-line pt-1.5">
+                <span className="text-[9.5px] font-semibold text-indigo-600">
+                  {scanState === "read"
+                    ? t("1 label read · confidence 96%", "1 etiqueta leída · confianza 96%")
+                    : t("Bottle label", "Etiqueta del frasco")}
+                </span>
                 <ScanLine
                   className={cx(
                     "h-4 w-4 text-indigo-500",

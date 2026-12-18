@@ -44,6 +44,8 @@ export interface FlowStep {
   when?: (s: IntakeSession) => boolean;
   onFileKey?: keyof OnFileRecord;
   section?: string;
+  /** Shown in the live consult as a "Skip for now" control. */
+  skippable?: boolean;
 }
 
 export function hasAnswer(s: IntakeSession, key: string): boolean {
@@ -553,11 +555,11 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "other", label: { en: "Other medication", es: "Otro medicamento" } },
       { value: "none", label: { en: "None of these", es: "Ninguno de estos" } },
     ],
-    modality: "form",
+    modality: "picture",
     toggleable: true,
     bank: true,
     section: "Medications",
-    sample: { en: "lisinopril,metformin,atorvastatin", es: "lisinopril,metformin,atorvastatin" },
+    sample: { en: "lisinopril", es: "lisinopril" },
   },
   {
     id: "medOther",
@@ -596,8 +598,8 @@ const ALL_STEP_LIST: FlowStep[] = [
     bank: true,
     section: "Symptoms",
     sample: {
-      en: "I've had chest tightness when I climb stairs for two weeks, and sometimes it spreads to my right arm.",
-      es: "He tenido opresión en el pecho al subir escaleras durante dos semanas y a veces se me corre al brazo derecho.",
+      en: "My chest feels tight when I climb the stairs. It's been about two weeks, and sometimes it spreads into my right arm. I think it's just my neck from sitting at a desk.",
+      es: "Siento presión en el pecho cuando subo las escaleras. Llevo unas dos semanas así, y a veces se me pasa al brazo derecho. Creo que es solo el cuello por estar sentado en un escritorio.",
     },
     validate: validateRequiredText(
       4,
@@ -614,7 +616,7 @@ const ALL_STEP_LIST: FlowStep[] = [
     options: [
       { value: "today", label: { en: "Today", es: "Hoy" } },
       { value: "days", label: { en: "A few days ago", es: "Hace pocos días" } },
-      { value: "weeks", label: { en: "1–2 weeks ago", es: "Hace 1–2 semanas" } },
+      { value: "weeks", label: { en: "1 to 2 weeks ago", es: "Hace 1 a 2 semanas" } },
       { value: "longer", label: { en: "More than 2 weeks ago", es: "Hace más de 2 semanas" } },
     ],
     modality: "voice",
@@ -689,6 +691,30 @@ const ALL_STEP_LIST: FlowStep[] = [
     sample: { en: "nka", es: "nka" },
   },
   {
+    id: "familyHistory",
+    track: "T2",
+    fieldKey: "familyHistory",
+    kind: "text",
+    prompt: {
+      en: "Is there any family history of heart disease, stroke, or diabetes?",
+      es: "¿Hay antecedentes familiares de enfermedad cardíaca, accidente cerebrovascular o diabetes?",
+    },
+    helper: {
+      en: "You can skip this and come back to it later.",
+      es: "Puede omitir esto y responderlo más tarde.",
+    },
+    placeholder: {
+      en: "Type what you know, or skip for now",
+      es: "Escriba lo que sepa u omita por ahora",
+    },
+    modality: "chat",
+    toggleable: true,
+    bank: true,
+    section: "History",
+    sample: { en: "No family history that I know of", es: "No conozco antecedentes familiares" },
+    skippable: true,
+  },
+  {
     id: "allergyOther",
     track: "T2",
     fieldKey: "allergyOther",
@@ -748,8 +774,8 @@ const ALL_STEP_LIST: FlowStep[] = [
       {
         value: "understood",
         label: {
-          en: "I understand — have the care team review this before my visit",
-          es: "Entiendo — que el equipo de atención lo revise antes de mi visita",
+          en: "I understand. Please have the care team review this before my visit",
+          es: "Entiendo. Por favor, que el equipo de atención lo revise antes de mi visita",
         },
       },
     ],
@@ -1426,13 +1452,14 @@ export const FLOW_ORDER: Record<FlowScenario, string[]> = {
   ],
   clinical: [
     "intro",
+    "chiefComplaint",
     "medications",
     "medOther",
-    "chiefComplaint",
     "ccDuration",
     "ccRadiation",
     "bodyMap",
     "allergies",
+    "familyHistory",
     "allergyOther",
     "screener",
     "screenerEscalation",

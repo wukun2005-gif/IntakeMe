@@ -83,107 +83,107 @@ const newPatient: DemoScript = {
 const clinical: DemoScript = {
   id: "clinical",
   name: "Walkthrough 2 · Listening-led conversation",
-  blurb: "A real consult: the patient hesitates, guesses, corrects himself and has to leave — watch the assistant's questions change with him",
+  blurb: "A real consult: James hesitates, guesses, corrects himself and skips a question. Watch the assistant change its questions as he talks.",
   beats: [
-    // Memory first: what the system already knows, and a live correction.
-    { id: "cl-1", chapter: "memory", action: { t: "open", scenario: "clinical" } },
-    { id: "cl-2", chapter: "memory", action: { t: "wait", ms: 375 } },
-    { id: "cl-2a", chapter: "memory", action: { t: "phase", value: "connect" } },
-    { id: "cl-memory", chapter: "memory", action: { t: "tooltip", key: "cl.memory", ms: 4200, focus: "fw.memory", behavior: "fact" } },
-    { id: "cl-memory-c", chapter: "memory", action: { t: "cursor", target: "fw.memory.correct", click: true, wait: 488 } },
-    { id: "cl-memory-ok", chapter: "memory", action: { t: "tooltip", key: "cl.memoryCorrect", ms: 4350, focus: "fw.memory.corrected" } },
+    // Connect: the greeting, memory, and the start card.
+    { id: "cl-1", chapter: "connect", action: { t: "open", scenario: "clinical" } },
+    { id: "cl-t1", chapter: "connect", action: { t: "turn", value: 1 } },
+    { id: "cl-2", chapter: "connect", action: { t: "wait", ms: 375 } },
+    { id: "cl-2a", chapter: "connect", action: { t: "phase", value: "connect" } },
+    { id: "cl-memory", chapter: "connect", action: { t: "tooltip", key: "cl.memory", ms: 4200, focus: "fw.memory" } },
+    { id: "cl-memory-c", chapter: "connect", action: { t: "cursor", target: "fw.memory.correct", click: true, wait: 488 } },
+    { id: "cl-memory-ok", chapter: "connect", action: { t: "tooltip", key: "cl.memoryCorrect", ms: 4350, focus: "fw.memory.corrected" } },
+    { id: "cl-3", chapter: "connect", action: { t: "tooltip", key: "cl.intro", ms: 3600, focus: "patient.stepCard" } },
+    { id: "cl-4", chapter: "connect", action: { t: "cursor", target: "action.intro.start", click: true, wait: 488 } },
 
-    // Deterministic fields still use the form; that contrast is the routing.
-    { id: "cl-3", chapter: "routing", action: { t: "tooltip", key: "cl.intro", ms: 3600, focus: "patient.stepCard" } },
-    { id: "cl-4", chapter: "routing", action: { t: "cursor", target: "action.intro.start", click: true, wait: 488 } },
-    { id: "cl-5", chapter: "routing", action: { t: "tooltip", key: "cl.meds", ms: 3200, focus: "patient.stepCard" } },
-    { id: "cl-7", chapter: "routing", action: { t: "cursor", target: "action.medications.sample", click: true, wait: 338 } },
-    { id: "cl-8", chapter: "routing", action: { t: "cursor", target: "action.medications.submit", click: true, wait: 488 } },
-
-    // Phase 2 · Invite: the actual open question and the patient's own words.
-    { id: "cl-9", chapter: "invite", action: { t: "phase", value: "invite" } },
-    { id: "cl-t1", chapter: "invite", action: { t: "turn", value: 1 } },
-    { id: "cl-10", chapter: "invite", action: { t: "tooltip", key: "cl.invite", ms: 3800, focus: "convo.card" } },
-    { id: "fw-b0", chapter: "clarify", action: { t: "fwbehavior", value: "listener" } },
+    // Invite: one open question, answered in James's own words.
     { id: "cl-t2", chapter: "invite", action: { t: "turn", value: 2 } },
-    { id: "fw-b1", chapter: "clarify", action: { t: "fwbehavior", value: "belief" } },
-    { id: "cl-t3", chapter: "invite", action: { t: "turn", value: 3 } },
-    { id: "fw-b2", chapter: "clarify", action: { t: "fwbehavior", value: "validate" } },
-    // The chief complaint step is the same record the conversation just filled.
+    { id: "cl-9", chapter: "invite", action: { t: "phase", value: "invite" } },
+    { id: "cl-10", chapter: "invite", action: { t: "tooltip", key: "cl.invite", ms: 3600, focus: "convo.turn.2" } },
     { id: "cl-11", chapter: "invite", action: { t: "cursor", target: "action.chiefComplaint.sample", click: true, wait: 375 } },
     { id: "cl-12", chapter: "invite", action: { t: "cursor", target: "action.chiefComplaint.submit", click: true, wait: 488 } },
+    { id: "cl-t3", chapter: "invite", action: { t: "turn", value: 3 } },
 
-    // Phase 3 · Respond: hesitation changes the next question's wording and pace.
+    // Respond: his words are reflected back and his neck guess is kept as a guess.
     { id: "cl-13", chapter: "respond", action: { t: "phase", value: "respond" } },
     { id: "cl-t4", chapter: "respond", action: { t: "turn", value: 4 } },
-    { id: "fw-b3", chapter: "clarify", action: { t: "fwbehavior", value: "premature" } },
+    { id: "cl-14", chapter: "respond", action: { t: "tooltip", key: "cl.respond", ms: 3600, focus: "convo.turn.4" } },
     { id: "cl-t5", chapter: "respond", action: { t: "turn", value: 5 } },
-    { id: "fw-b4", chapter: "clarify", action: { t: "fwbehavior", value: "infogain" } },
     { id: "cl-t6", chapter: "respond", action: { t: "turn", value: 6 } },
-    { id: "cl-t7", chapter: "respond", action: { t: "turn", value: 7 } },
-    { id: "fw-b5", chapter: "clarify", action: { t: "fwbehavior", value: "state" } },
-    { id: "cl-respond-cap", chapter: "respond", action: { t: "tooltip", key: "cv.rephrase", ms: 3800, focus: "convo.turn.7" } },
 
-    // Phase 4 · Clarify: timeline, a correction, a photo, a skip, time pressure.
+    // Clarify: one real gap at a time, in the same order as the intake steps.
     { id: "cl-16", chapter: "clarify", action: { t: "phase", value: "clarify" } },
-    { id: "fw-b7", chapter: "clarify", action: { t: "fwbehavior", value: "phases" } },
+    { id: "cl-t7", chapter: "clarify", action: { t: "turn", value: 7 } },
+    { id: "cl-5", chapter: "clarify", action: { t: "tooltip", key: "cl.meds", ms: 3400, focus: "patient.stepCard" } },
+    { id: "cl-7", chapter: "clarify", action: { t: "cursor", target: "action.medications.photo", click: true, wait: 1250 } },
+    { id: "cl-7b", chapter: "clarify", action: { t: "wait", ms: 1100, real: true } },
+    { id: "cl-8", chapter: "clarify", action: { t: "cursor", target: "action.medications.submit", click: true, wait: 488 } },
     { id: "cl-t8", chapter: "clarify", action: { t: "turn", value: 8 } },
-    { id: "cl-t9", chapter: "clarify", action: { t: "turn", value: 9 } },
-    { id: "fw-b6", chapter: "clarify", action: { t: "fwbehavior", value: "timeline" } },
-    { id: "cl-t10", chapter: "clarify", action: { t: "turn", value: 10 } },
-    { id: "fw-b8", chapter: "clarify", action: { t: "fwbehavior", value: "correction" } },
-    { id: "cl-correct-cap", chapter: "clarify", action: { t: "tooltip", key: "cv.correct", ms: 3600, focus: "convo.turn.10" } },
-    { id: "cl-t11", chapter: "clarify", action: { t: "turn", value: 11 } },
-    { id: "cl-t12", chapter: "clarify", action: { t: "turn", value: 12 } },
-    { id: "fw-b9", chapter: "clarify", action: { t: "fwbehavior", value: "multimodal" } },
-    { id: "cl-t13", chapter: "clarify", action: { t: "turn", value: 13 } },
-    { id: "cl-t14", chapter: "clarify", action: { t: "turn", value: 14 } },
-    { id: "fw-b10", chapter: "clarify", action: { t: "fwbehavior", value: "skip" } },
-    { id: "cl-t15", chapter: "clarify", action: { t: "turn", value: 15 } },
-    { id: "cl-t16", chapter: "clarify", action: { t: "turn", value: 16 } },
-    { id: "fw-b11", chapter: "clarify", action: { t: "fwbehavior", value: "goal" } },
-    { id: "cl-t17", chapter: "clarify", action: { t: "turn", value: 17 } },
-    { id: "cl-skip-cap", chapter: "clarify", action: { t: "tooltip", key: "cv.skip", ms: 3400, focus: "convo.turn.15" } },
-    { id: "cl-t18", chapter: "clarify", action: { t: "turn", value: 18 } },
-    { id: "cl-t19", chapter: "clarify", action: { t: "turn", value: 19 } },
-    { id: "fw-b12", chapter: "clarify", action: { t: "fwbehavior", value: "defer" } },
-    { id: "cl-leave-cap", chapter: "clarify", action: { t: "tooltip", key: "cv.leave", ms: 3800, focus: "convo.turn.19" } },
 
-    // The rest of the record is still captured through the real form steps.
+    // Duration: a hesitation, a rephrased question, then his answer by voice.
+    { id: "cl-t9", chapter: "clarify", action: { t: "turn", value: 9 } },
+    { id: "cl-t10", chapter: "clarify", action: { t: "turn", value: 10 } },
+    { id: "cl-t11", chapter: "clarify", action: { t: "turn", value: 11 } },
+    { id: "cl-respond-cap", chapter: "clarify", action: { t: "tooltip", key: "cv.rephrase", ms: 3600, focus: "convo.turn.11" } },
     { id: "cl-18", chapter: "clarify", action: { t: "voice", stepId: "ccDuration", streamWait: 2600 } },
     { id: "cl-19", chapter: "clarify", action: { t: "cursor", target: "action.ccDuration.submit", click: true, wait: 488 } },
+    { id: "cl-t12", chapter: "clarify", action: { t: "turn", value: 12 } },
+
+    // Radiation: he catches his own mix-up of left and right.
+    { id: "cl-t13", chapter: "clarify", action: { t: "turn", value: 13 } },
+    { id: "cl-t14", chapter: "clarify", action: { t: "turn", value: 14 } },
+    { id: "cl-correct-cap", chapter: "clarify", action: { t: "tooltip", key: "cv.correct", ms: 3600, focus: "convo.turn.14" } },
     { id: "cl-20", chapter: "clarify", action: { t: "cursor", target: "action.ccRadiation.sample", click: true, wait: 262 } },
     { id: "cl-21", chapter: "clarify", action: { t: "cursor", target: "action.ccRadiation.submit", click: true, wait: 488 } },
+
+    // Body map: he points to chest and right arm.
+    { id: "cl-t15", chapter: "clarify", action: { t: "turn", value: 15 } },
+    { id: "cl-t16", chapter: "clarify", action: { t: "turn", value: 16 } },
     { id: "cl-22", chapter: "clarify", action: { t: "tooltip", key: "cl.bodymap", ms: 3200, focus: "patient.stepCard" } },
     { id: "cl-23", chapter: "clarify", action: { t: "cursor", target: "option.bodyMap.chest", click: true, wait: 225 } },
     { id: "cl-24", chapter: "clarify", action: { t: "cursor", target: "option.bodyMap.rightArm", click: true, wait: 225 } },
     { id: "cl-25", chapter: "clarify", action: { t: "cursor", target: "action.bodyMap.continue", click: true, wait: 488 } },
+    { id: "cl-t17", chapter: "clarify", action: { t: "turn", value: 17 } },
+
+    // Allergies.
+    { id: "cl-t18", chapter: "clarify", action: { t: "turn", value: 18 } },
     { id: "cl-27", chapter: "clarify", action: { t: "tooltip", key: "cl.allergies", ms: 3200, focus: "patient.stepCard" } },
     { id: "cl-28", chapter: "clarify", action: { t: "cursor", target: "action.allergies.sample", click: true, wait: 262 } },
     { id: "cl-29", chapter: "clarify", action: { t: "cursor", target: "action.allergies.submit", click: true, wait: 488 } },
+    { id: "cl-t19", chapter: "clarify", action: { t: "turn", value: 19 } },
+
+    // Family history: asked first, then skipped when James asks.
+    { id: "cl-t20", chapter: "clarify", action: { t: "turn", value: 20 } },
+    { id: "cl-t21", chapter: "clarify", action: { t: "turn", value: 21 } },
+    { id: "cl-skip", chapter: "clarify", action: { t: "cursor", target: "action.familyHistory.skip", click: true, wait: 488 } },
+    { id: "cl-t22", chapter: "clarify", action: { t: "turn", value: 22 } },
+    { id: "cl-skip-cap", chapter: "clarify", action: { t: "tooltip", key: "cv.skip", ms: 3400, focus: "convo.turn.21" } },
+
+    // Safety screener and the review step it adds.
+    { id: "cl-t23", chapter: "clarify", action: { t: "turn", value: 23 } },
     { id: "cl-30", chapter: "clarify", action: { t: "tooltip", key: "cl.screener", ms: 4600, focus: "patient.stepCard" } },
     { id: "cl-31", chapter: "clarify", action: { t: "voice", stepId: "screener", answer: { spoken: "More than half the days", recognized: "More than half the days", submit: ["more_than_half"] }, streamWait: 2800 } },
     { id: "cl-32", chapter: "clarify", action: { t: "cursor", target: "action.screener.submit", click: true, wait: 488 } },
+    { id: "cl-t24", chapter: "clarify", action: { t: "turn", value: 24 } },
+    { id: "cl-t25", chapter: "clarify", action: { t: "turn", value: 25 } },
     { id: "cl-33", chapter: "clarify", action: { t: "tooltip", key: "cl.escalation", ms: 4600, focus: "patient.stepCard" } },
     { id: "cl-34", chapter: "clarify", action: { t: "voice", stepId: "screenerEscalation", answer: { spoken: "I understand", recognized: "I understand", submit: ["understood"] }, streamWait: 2200 } },
     { id: "cl-35", chapter: "clarify", action: { t: "cursor", target: "action.screenerEscalation.submit", click: true, wait: 488 } },
+    { id: "cl-t26", chapter: "clarify", action: { t: "turn", value: 26 } },
 
-    // Phase 5 · Check: the assistant reads it back in the conversation.
+    // Check: the read-back and the send control.
     { id: "cl-36", chapter: "check", action: { t: "phase", value: "check" } },
-    { id: "cl-t20", chapter: "check", action: { t: "turn", value: 20 } },
-    { id: "fw-b13", chapter: "clarify", action: { t: "fwbehavior", value: "roles" } },
-    { id: "cl-t21", chapter: "check", action: { t: "turn", value: 21 } },
-    { id: "cl-t22", chapter: "check", action: { t: "turn", value: 22 } },
-    { id: "fw-b14", chapter: "clarify", action: { t: "fwbehavior", value: "interaction" } },
+    { id: "cl-t27", chapter: "check", action: { t: "turn", value: 27 } },
+    { id: "cl-t28", chapter: "check", action: { t: "turn", value: 28 } },
     { id: "cl-38", chapter: "check", action: { t: "tooltip", key: "cl.review", ms: 3800, focus: "patient.stepCard" } },
+    { id: "cl-t29", chapter: "check", action: { t: "turn", value: 29 } },
     { id: "cl-39", chapter: "check", action: { t: "cursor", target: "action.clinicalReview.submit", click: true, wait: 638 } },
     { id: "cl-40", chapter: "check", action: { t: "tooltip", key: "cl.pending", ms: 4350, focus: "terminal.card" } },
 
-    // Phase 6 · Close: named next step and the human chain.
+    // Close: what happens next, then the human chain.
     { id: "cl-41", chapter: "close", action: { t: "phase", value: "close" } },
-    { id: "cl-t23", chapter: "close", action: { t: "turn", value: 23 } },
-    { id: "cl-t24", chapter: "close", action: { t: "turn", value: 24 } },
-    { id: "cl-42", chapter: "close", action: { t: "tooltip", key: "cl.close", ms: 3800, focus: "convo.phase.close" } },
+    { id: "cl-t30", chapter: "close", action: { t: "turn", value: 30 } },
+    { id: "cl-42", chapter: "close", action: { t: "tooltip", key: "cl.close", ms: 3800, focus: "fw.rail" } },
     { id: "cl-43", chapter: "close", action: { t: "cursor", target: "action.terminal.agent", click: true, wait: 562 } },
     { id: "cl-44", chapter: "close", action: { t: "tooltip", key: "cl.structure", ms: 4050, focus: "agent.nextaction" } },
     { id: "cl-45", chapter: "close", action: { t: "cursor", target: "agent.advanceClinical", click: true, wait: 638 } },

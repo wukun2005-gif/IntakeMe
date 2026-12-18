@@ -1,161 +1,155 @@
-// The clinical consult that actually plays out in walkthrough 2. Every turn is
-// real dialogue: the patient says something that triggers an adaptation and the
-// assistant's next line shows the adaptation in its wording. The small `note`
-// lines are product events (a field was saved, corrected or deferred), not an
-// explanation of the research behind them.
+// The clinical consult that plays out in walkthrough 2. Every question and
+// answer is a transcript turn so it stays on screen after the answer is sent;
+// the real intake step renders its answer controls inline at the end while that
+// question is the active step.
 export interface ConvoTurn {
   role: "ai" | "patient" | "system";
-  text: string;
-  /** Product event shown under the bubble: saved, corrected, skipped, deferred. */
+  /** Text shown for the turn. When `stepId` is set and this is omitted the
+   *  step's own prompt is used, so the transcript always matches the form. */
+  text?: string;
+  /** Product event shown under the bubble. */
   note?: string;
+  /** Real intake step this question belongs to (attaches the answer controls). */
+  stepId?: string;
 }
 
-/** A phase boundary drawn inside the transcript, not in a separate rail note.
- *  `turn` is the 1-based turn the line appears before. */
 export interface PhaseMarker {
+  /** 1-based turn the phase label appears before. */
   turn: number;
   phase: string;
-  line: string;
 }
 
 export const PHASE_MARKERS: PhaseMarker[] = [
-  {
-    turn: 1,
-    phase: "Connect",
-    line: "The system states the purpose once and hands the patient the controls: pause any time, or ask for a person.",
-  },
-  {
-    turn: 1,
-    phase: "Invite",
-    line: "One open question. Then the system stops talking and listens.",
-  },
-  {
-    turn: 4,
-    phase: "Respond",
-    line: "The system reflects what it heard before it asks anything new.",
-  },
-  {
-    turn: 8,
-    phase: "Clarify",
-    line: "The system fills the real gaps one at a time and adapts wording and pace to the patient.",
-  },
-  {
-    turn: 20,
-    phase: "Check",
-    line: "The system reads the structured draft back and lets the patient correct any line.",
-  },
-  {
-    turn: 23,
-    phase: "Close",
-    line: "The system names the next step; anything unfinished keeps a resume path.",
-  },
+  { turn: 1, phase: "Connect" },
+  { turn: 2, phase: "Invite" },
+  { turn: 4, phase: "Respond" },
+  { turn: 7, phase: "Clarify" },
+  { turn: 27, phase: "Check" },
+  { turn: 30, phase: "Close" },
 ];
 
 export const CONVO_TURNS: ConvoTurn[] = [
   {
     role: "ai",
-    text: "Before we start, you can stop me any time or ask for a person. What brings you in today?",
+    text: "Hi James. Before we start, you can stop me any time, ask for a person, or tell me to slow down.",
+  },
+  {
+    role: "ai",
+    stepId: "chiefComplaint",
   },
   {
     role: "patient",
-    text: "It's my chest. Tight when I go up the stairs. Been a few weeks. I think it's just my neck from sitting at a desk.",
-    note: "Saved in your words: chest tightness on stairs · a few weeks",
+    text: "My chest feels tight when I climb the stairs. It's been about two weeks, and sometimes it spreads into my right arm. I think it's just my neck from sitting at a desk.",
   },
   {
     role: "ai",
-    text: "I've written the tightness and the stairs in your words. You also said you think it's your neck. What makes it feel like it's coming from your neck?",
+    text: "Two weeks of tightness on the stairs, and it sometimes reaches your right arm. You think it's your neck. I've written that down as your guess. What makes you think so?",
   },
   {
     role: "patient",
-    text: "I sit all day. It's probably nothing. I'm not really sure.",
+    text: "I sit at a desk all day. I'm not sure, though. It's probably nothing.",
   },
   {
     role: "ai",
-    text: "We don't have to guess. Let's take it a bit at a time. The one thing that would help most right now: did it come on suddenly, or build up?",
+    text: "Fair enough. We'll stick to what you noticed. One question at a time.",
+  },
+  {
+    role: "ai",
+    stepId: "medications",
   },
   {
     role: "patient",
-    text: "Build up, I think. Sorry, what was the question again?",
+    text: "Lisinopril 10 mg. It's the blood pressure pill in this bottle.",
+    note: "Photo read: lisinopril 10 mg",
   },
   {
     role: "ai",
-    text: "Did the tightness start all at once, or slowly over days? Take your time.",
-    note: "Rephrased and slowed after a hesitation",
+    stepId: "ccDuration",
   },
   {
     role: "patient",
-    text: "Slowly. It was worse last week than it is today.",
+    text: "Sorry, what was the question again?",
   },
   {
     role: "ai",
-    text: "So worse last week, a little better now. When you say tight, is it pressure, or more like running out of breath?",
-    note: "Timeline saved: worse last week · better today",
+    text: "Take your time. Did this start today, a few days ago, or longer?",
   },
   {
     role: "patient",
-    text: "Pressure. And sometimes it goes into my arm. Actually, no, my right arm. I said left before by mistake.",
-    note: "Corrected: left arm → right arm",
+    text: "1 to 2 weeks ago.",
   },
   {
     role: "ai",
-    text: "Thanks for catching that. I've changed it to your right arm. When did you notice it had moved sides?",
+    stepId: "ccRadiation",
   },
   {
     role: "patient",
-    text: "Yesterday, I think. Look, here's a photo of the pill bottle my husband told me to bring.",
+    text: "Sometimes it spreads into my left arm. Wait, sorry, my right arm. I mixed them up.",
   },
   {
     role: "ai",
-    text: "I can read lisinopril 10 mg on the label. I've added it to your medicines. There are two small things left to confirm.",
-    note: "Photo added to medicines · 2 items left",
+    stepId: "bodyMap",
   },
   {
     role: "patient",
-    text: "Can we skip the family history? I'd rather not talk about that today.",
+    text: "Right here. My chest and my right arm.",
+    note: "Marked on the body map: chest and right arm",
   },
   {
     role: "ai",
-    text: "Of course. I've marked it skipped and we'll move on. No pressure.",
-    note: "Family history skipped, kept on the list",
+    text: "I have the main story now. A few quick details to check, then we're done.",
+  },
+  {
+    role: "ai",
+    stepId: "allergies",
   },
   {
     role: "patient",
-    text: "You're asking a lot of questions. Could you just ask what you need?",
+    text: "No known allergies.",
   },
   {
     role: "ai",
-    text: "Understood. One question. Any allergies?",
-    note: "Kept short to match your preference",
+    stepId: "familyHistory",
   },
   {
     role: "patient",
-    text: "No allergies. Oh — I have to go. I only have a minute.",
+    text: "Can we skip the family history? I'd rather not talk about it today.",
   },
   {
     role: "ai",
-    text: "That's fine. Just one thing before you go: do you get short of breath at rest? I'll text you for the rest and we'll pick it up next visit. Nothing gets lost.",
-    note: "Cut to must-ask · rest deferred to text",
+    text: "That's fine. I've marked it skipped and kept it on the list for later.",
+  },
+  {
+    role: "ai",
+    stepId: "screener",
   },
   {
     role: "patient",
-    text: "No, only on the stairs. That's all I've got.",
+    text: "More than half the days.",
   },
   {
     role: "ai",
-    text: "That's everything I need today. I have the picture now; I'll read it back and then send it to your nurse.",
-    note: "Moved from listening to confirming details",
-  },
-  {
-    role: "ai",
-    text: "Here's what I have: chest tightness on the stairs for a few weeks, worse last week, moving to your right arm. You called it your neck and asked us not to guess, so I've kept that as how you see it, not as a finding. Is anything wrong?",
+    stepId: "screenerEscalation",
+    text: "That answer is above our cutoff, so a nurse will look at it before your visit. It isn't a diagnosis. Do you understand?",
   },
   {
     role: "patient",
-    text: "That's right. You remembered I like short questions too.",
-    note: "Remembered from your last visit, kept visible",
+    text: "I understand.",
   },
   {
     role: "ai",
-    text: "I did. Your nurse will check this before your visit, so nothing here is a diagnosis yet. Thank you, James.",
+    text: "We can stop there. Let me read back what I have.",
+  },
+  {
+    role: "ai",
+    text: "Chest tightness on the stairs for one to two weeks, sometimes spreading to your right arm. You called it your neck, and we kept that as your guess. Family history is marked skipped. Should I send this to your care team?",
+  },
+  {
+    role: "patient",
+    text: "Yes, send it.",
+  },
+  {
+    role: "ai",
+    text: "Sent. A nurse will check it before your visit. Nothing goes into your record until a clinician confirms it.",
   },
 ];

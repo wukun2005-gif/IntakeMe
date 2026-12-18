@@ -279,6 +279,7 @@ export interface AppState {
 
   // patient + consent actions
   submitAnswer: (sessionId: string, value: string | string[]) => void;
+  skipStep: (sessionId: string) => void;
   runEligibility: (sessionId: string) => void;
   submitConsentsStep: (
     sessionId: string,
@@ -610,6 +611,36 @@ export const useApp = create<AppState>()((set, get) => ({
     set({
       sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)),
     });
+  },
+
+  skipStep: (sessionId) => {
+    const state = get();
+    const raw = state.sessions.find((s) => s.id === sessionId);
+    if (!raw) return;
+    const s = cloneSession(raw);
+    if (!["in_progress", "paused"].includes(s.status)) return;
+    const step = getStep(s.stepId);
+    if (!step?.skippable) return;
+    const stepId = s.stepId;
+    const key = step.fieldKey ?? step.id;
+    const now = new Date().toISOString();
+    const display = L(s.locale, "Skipped for now", "Omitido por ahora");
+    s.answers[key] = {
+      key,
+      value: "skipped_for_now",
+      display,
+      track: step.track,
+      verify: "V0",
+      locale: s.locale,
+      source: "patient",
+      at: now,
+    };
+    if (!s.order.includes(key)) s.order.push(key);
+    pushTranscript(s, { role: "ai", text: step.prompt[s.locale] ?? step.prompt.en, locale: s.locale });
+    pushTranscript(s, { role: "patient", text: display, locale: s.locale });
+    s.stepId = nextStepId(s, stepId);
+    s.updatedAt = now;
+    set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
   },
 
   runEligibility: (sessionId) => {
