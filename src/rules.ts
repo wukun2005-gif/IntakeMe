@@ -28,59 +28,58 @@ export const VERIFY_STATES: { id: Verify; name: string }[] = [
   { id: "V4", name: "Clinician-confirmed" },
 ];
 
+// PDD v0.3 §3.1: three action levels (A1 capture, A2 check/stage, A3 write back).
 export const ACTION_LEVELS: {
   id: ActionLevel;
   name: string;
   blurb: string;
 }[] = [
   {
-    id: "A0",
-    name: "Capture and show",
-    blurb: "Collect, validate and show back. Session record only — no EHR/PM write, no downstream trigger.",
-  },
-  {
     id: "A1",
-    name: "Check and show",
-    blurb: "Run a real-time identity or eligibility check and show the status. No write to the clinical record.",
+    name: "Capture and show",
+    blurb: "Collect, format-validate and show back. Session record only — no external check, no staging, no EHR/PM write, no downstream trigger.",
   },
   {
     id: "A2",
-    name: "Stage for human confirmation",
-    blurb: "Assemble structured output for a named role to confirm or correct. Nothing commits downstream yet.",
+    name: "Check, stage and show",
+    blurb: "Run a real-time identity or eligibility check and show the status; assemble structured output for a named role to confirm or correct. Nothing commits downstream until that confirmation is recorded.",
   },
   {
     id: "A3",
     name: "Write back and trigger",
-    blurb: "After the required confirmation is recorded, write structured fields with an audit ID and fire downstream triggers.",
+    blurb: "After the required confirmation is recorded, write structured fields with an audit ID and fire the mapped downstream actions.",
   },
 ];
 
+// PDD v0.3 matrix: same shape as v0.2 with A0 removed (capture → A1) and
+// check-only cells folded into A2 (check, stage and show).
 export const MATRIX: Record<Track, Record<Verify, ActionLevel>> = {
-  T1: { V0: "A0", V1: "A1", V2: "A2", V3: "A3", V4: "A3" },
-  T2: { V0: "A0", V1: "A0", V2: "A0", V3: "A2", V4: "A3" },
-  T3: { V0: "A0", V1: "A1", V2: "A2", V3: "A3", V4: "A3" },
-  T4: { V0: "A0", V1: "A0", V2: "A0", V3: "A2", V4: "A3" },
+  T1: { V0: "A1", V1: "A2", V2: "A2", V3: "A3", V4: "A3" },
+  T2: { V0: "A1", V1: "A1", V2: "A1", V3: "A2", V4: "A3" },
+  T3: { V0: "A1", V1: "A2", V2: "A2", V3: "A3", V4: "A3" },
+  T4: { V0: "A1", V1: "A1", V2: "A1", V3: "A2", V4: "A3" },
 };
 
-/** Highest action allowed for a (track, verification) stamp under a gate. */
+/** Highest action allowed for a (track, verification) stamp under a gate. G1 caps at A1. */
 export function resolveAction(track: Track, verify: Verify, gate: Gate): ActionLevel {
-  if (gate === "G1") return "A0";
+  if (gate === "G1") return "A1";
   return MATRIX[track][verify];
 }
 
 export const MATRIX_CELL_NOTES: Partial<Record<`${Track}:${Verify}`, string>> = {
-  "T1:V2": "Eligibility active for service date → stage for billing confirmation.",
-  "T1:V3": "Front desk or billing confirms → write back with audit ID and fire claim pre-check.",
-  "T2:V3": "MA/nurse structures the answer → pending-confirmation record for a clinician.",
-  "T2:V4": "Clinician confirms or edits → becomes a clinical fact, written to rooming/clinical prep.",
+  "T1:V1": "Identity matched → shown to the caller; no check, staging or write-back.",
+  "T1:V2": "Eligibility active → staged for billing confirmation (A2).",
+  "T1:V3": "Front desk or billing confirms → write back with audit ID (A3) and fire claim pre-check.",
+  "T2:V3": "MA/nurse structures the answer → pending-confirmation record (A2) for a clinician.",
+  "T2:V4": "Clinician confirms or edits → A3; clinical fact, written to rooming/clinical prep.",
   "T3:V3": "Changed admin fields → A3; clinical items stay A2 for MA/nurse.",
-  "T4:V3": "Compliance or front desk verifies version, language and signer.",
-  "T4:V4": "Clinician confirms informed consent; admin consents reach A3 after V3.",
+  "T3:V4": "Clinician confirms → A3 write-back.",
+  "T4:V3": "Compliance or front desk checks version, language and signer → A2.",
+  "T4:V4": "Clinician confirms informed consent → A3; admin consents reach A3 after V3.",
 };
 
 export const ACTION_STYLES: Record<ActionLevel, string> = {
-  A0: "bg-slate-100 text-slate-700 ring-slate-200",
-  A1: "bg-sky-50 text-sky-700 ring-sky-200",
+  A1: "bg-slate-100 text-slate-700 ring-slate-200",
   A2: "bg-amber-50 text-amber-800 ring-amber-200",
   A3: "bg-emerald-50 text-emerald-700 ring-emerald-200",
 };
@@ -308,7 +307,7 @@ export const EXCEPTION_CATALOG: Record<ExceptionReason, ExceptionDef> = {
     owner: "Compliance",
     nextStep:
       "Explain the consequence in the patient's language. Route to compliance before treatment-related intake continues.",
-    detail: "A required consent item was declined. Gate G1 caps the session at A0.",
+    detail: "A required consent item was declined. Gate G1 caps the session at A1.",
   },
   "CONSENT-MISSING": {
     label: "Required consent missing",
@@ -353,7 +352,8 @@ export const FIELD_MAP_SEED: FieldMapRow[] = [
     id: "fm-identity",
     group: "Identity and contact",
     track: "T1",
-    fields: "Legal name, preferred name, DOB, address, phone, email, emergency contact",
+    fields:
+      "Legal name, preferred name, DOB, caregiver name/relationship/authority (when minor), address, phone, email, emergency contact",
     consumer: "Patient matching, contact and results routing",
     trigger:
       "Match shown in-session; record update written after front-desk confirmation",
@@ -365,7 +365,8 @@ export const FIELD_MAP_SEED: FieldMapRow[] = [
     id: "fm-insurance",
     group: "Insurance and financial",
     track: "T1",
-    fields: "Payer, member ID, group number, subscriber, secondary insurance, COB, financial policy",
+    fields:
+      "Payer, member ID, group number, policyholder same/different, subscriber name/DOB/relationship, secondary insurance, COB, financial policy",
     consumer: "Eligibility/benefits, billing and claim pre-check",
     trigger:
       "270 request sent at capture; result staged for billing; claim pre-check after billing confirmation",
@@ -458,5 +459,7 @@ export const SCENARIO_LABEL: Record<string, string> = {
   established: "Established-patient update",
   clinical: "Clinical pre-visit intake",
   preop: "Pre-op / telehealth staged intake",
+  "voice-call": "Voice-only phone intake",
+  "card-upload": "Insurance card photo upload",
   consent: "Consent center",
 };

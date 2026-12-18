@@ -3,12 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "IntakeMe — unified, verified intake sessions for ambulatory access centers. Interactive prototype of PDD v0.1 (simulated data, not a medical device).",
+  "description": "IntakeMe — unified, verified intake sessions for ambulatory access centers. Interactive prototype of PDD v0.4 (simulated data, not a medical device).",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "tts": "bash tts/generate.sh"
   },
   "dependencies": {
     "lucide-react": "^1.92.0",

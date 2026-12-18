@@ -99,7 +99,7 @@ export default function DownstreamBoard() {
           tone={failed.length > 0 ? "bad" : "default"}
         />
         <StatCard
-          label="Needs human / blocked at A0"
+          label="Needs human / blocked at A1"
           value={blocked.length}
           sub="G1 sessions never write back or trigger downstream queues."
         />
@@ -141,7 +141,7 @@ export default function DownstreamBoard() {
         </span>
       </div>
 
-      <Card pad={false} className="overflow-hidden">
+      <Card pad={false} demo="board.board" className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1040px] border-collapse">
             <thead className="border-b border-line bg-soft/50">
@@ -193,7 +193,7 @@ export default function DownstreamBoard() {
                           {STATUS_LABEL[s.status]}
                         </Chip>
                         {s.gate === "G1" && (
-                          <Chip className="bg-rose-50 text-rose-700 ring-rose-200">G1 · A0 cap</Chip>
+                          <Chip className="bg-rose-50 text-rose-700 ring-rose-200">G1 · A1 cap</Chip>
                         )}
                       </div>
                     </td>

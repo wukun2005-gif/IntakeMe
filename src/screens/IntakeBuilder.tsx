@@ -11,15 +11,25 @@ import {
   Sparkles,
   Check,
   Plus,
+  Camera,
+  Phone,
 } from "lucide-react";
 import { useApp } from "../store";
-import type { FlowScenario } from "../types";
-import { ALL_STEPS, FLOW_ORDER, type FlowStep } from "../flows";
+import type { FlowScenario, Modality } from "../types";
+import { ALL_STEPS, FLOW_ORDER, MODALITY_LABEL, type FlowStep } from "../flows";
 import { SCENARIO_LABEL } from "../rules";
 import { Banner, Card, Chip, PageHeader, Segmented, TrackChip, cx } from "../components/ui";
 
 const WHEN_TEXT: Record<string, string> = {
-  language: "Always first — sets session locale for every later question and read-back",
+  language: "Always first — sets session locale; a language without a reviewed pack routes to interpreter services",
+  preopLanguage: "Sets session locale for the pre-op check-in; another language routes to interpreter services",
+  caregiverName: "Only if date of birth shows a minor (under 18) — caregiver authority branch",
+  caregiverRelation: "Only if date of birth shows a minor (under 18) — caregiver authority branch",
+  caregiverAuthority: "Only if date of birth shows a minor (under 18) — selects who signs consents",
+  subscriberSame: "Shown when payer ≠ Self-pay — insurance type selects the subscriber branch",
+  subscriberName: "Only if policyholder is someone else (dependent coverage)",
+  subscriberDob: "Only if policyholder is someone else (dependent coverage)",
+  subscriberRelation: "Only if policyholder is someone else (dependent coverage)",
   memberId: "Shown after payer; skipped when payer = Self-pay",
   eligibility: "Auto-submitted after a format-valid member ID; skipped for Self-pay",
   payer: "Always",
@@ -27,13 +37,30 @@ const WHEN_TEXT: Record<string, string> = {
   allergyOther: "Only if “Other allergy” is selected",
   ccDuration: "After chief complaint (answer-driven follow-up)",
   ccRadiation: "After duration — options follow the complaint thread",
+  screener: "Clinical follow-up after allergies — answer at or above the cutoff selects escalation",
+  screenerEscalation: "Only if screener answer is “More than half the days” or “Nearly every day”",
   editAddress: "Only if the patient chooses “Change” on the address card",
   editPhone: "Only if the patient chooses “Change” on the phone card",
   editPharmacy: "Only if the patient chooses “Change” on the pharmacy card",
+  visitReason: "Always after the on-file confirmations",
   visitOther: "Only if reason for visit = “Something else”",
+  medChanges: "Always in visit-specific questions",
   medChangeDetail: "Only if a medication change is selected (not “No changes”)",
+  allergyChanges: "Always in visit-specific questions",
   allergyDetail: "Only if allergy changes = “Yes”",
+  careGap: "Always in visit-specific questions",
   bodyMap: "Optional after symptom follow-up",
+  preopMode: "Selects in-person pre-op set vs telehealth branch",
+  preopHp: "Shown in both pre-op and telehealth branches",
+  preopMeds: "Shown in both pre-op and telehealth branches",
+  preopAllergies: "Shown in both pre-op and telehealth branches",
+  preopNpo: "Only if visit type = in-person pre-op",
+  preopRide: "Only if visit type = in-person pre-op",
+  preopEmergencyAddress: "Only if visit type = telehealth",
+  preopTech: "Only if visit type = telehealth",
+  preopPrivacy: "Only if visit type = telehealth",
+  preopConsent: "Only if visit type = in-person pre-op — informed consent routes to the clinician",
+  preopTelehealthConsent: "Only if visit type = telehealth — required consent gate",
 };
 
 const TEMPLATE_POOL: {
@@ -146,7 +173,7 @@ export default function IntakeBuilder() {
       <PageHeader
         eyebrow="Admin & compliance · configuration"
         title="Admin intake builder"
-        subtitle="Question bank by track and scenario, modality per question, branching, required fields and language versions — configure the packet without code. Live in this prototype: changing a question's modality immediately changes how the patient session renders it."
+        subtitle="Question bank by track and scenario, modality per question, answer-driven branching, required fields and language versions — configure the packet without code. Live in this prototype: changing a question's modality immediately changes how the patient session renders it, and branch rules fire from each answer."
         actions={
           <>
             {overrideCount > 0 && (
@@ -167,13 +194,14 @@ export default function IntakeBuilder() {
           (T1) plus consent gates. Clinical (T2) and staged / pre-op (T3) questions are configured here and available
           in the interactive demo (see the Pre-op / telehealth flow); their production rollout is gated on the Phase
           5–6 write-back, audit and confirmation gates. Modality overrides made here apply immediately to the
-          interactive demo so you can see the same session switch between form cards and conversation without losing
-          context.
+          interactive demo so you can see the same session switch between conversational text, conversational voice,
+          form card and picture without losing context. Default mix across the demo is roughly conversational text
+          3.5 : voice 3.5 : form 2 : picture 1; a voice-only channel overrides every question to voice (10 : 0 : 0 : 0).
         </Banner>
       </div>
 
       {/* Scenario overview */}
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {(Object.keys(FLOW_ORDER) as FlowScenario[]).map((sc) => (
           <button
             key={sc}
@@ -190,9 +218,15 @@ export default function IntakeBuilder() {
             <div className="mt-1 text-[11.5px] text-muted">
               {sc === "new-patient"
                 ? "On-file: nothing · includes live 270/271 and separate consents"
-                : sc === "clinical"
-                  ? "On-file: demographics + insurance · pre-visit questions"
-                  : "On-file: address, phone, pharmacy, insurance · delta only"}
+                : sc === "card-upload"
+                  ? "Starts at member ID · front/back card photo capture + processing"
+                  : sc === "voice-call"
+                    ? "Voice-only channel · every question spoken (10 : 0 : 0 : 0)"
+                    : sc === "clinical"
+                      ? "On-file: demographics + insurance · pre-visit questions"
+                      : sc === "preop"
+                        ? "On-file: demographics + insurance · pre-op / telehealth set"
+                        : "On-file: address, phone, pharmacy, insurance · delta only"}
             </div>
             <div className="mt-2.5 flex flex-wrap gap-1">
               {FLOW_ORDER[sc]
@@ -330,10 +364,11 @@ export default function IntakeBuilder() {
       </div>
 
       <div className="mt-4 rounded-xl border border-line bg-soft/40 px-4 py-3 text-[11.5px] leading-relaxed text-muted">
-        <strong className="font-semibold text-ink">Try it:</strong> flip “Chief complaint” to a form card, or
-        “Medications” to conversation, then open the Patient intake session → Clinical pre-visit. The same session
-        record, progress, “Collected so far” and V0 stamps stay intact — only the presentation changes. Overrides are
-        labelled and revertible; nothing changes the live patient flow without admin sign-off.
+        <strong className="font-semibold text-ink">Try it:</strong> flip “Chief complaint” to a form card, “Medications”
+        to conversational voice, or “Member ID” from picture to conversational text, then open the Patient intake
+        session → Clinical pre-visit or New patient call. The same session record, progress, “Collected so far” and V0
+        stamps stay intact — only the presentation changes. Overrides are labelled and revertible; nothing changes the
+        live patient flow without admin sign-off.
       </div>
     </div>
   );
@@ -349,8 +384,8 @@ function BuilderRow({
   id: string;
   step: FlowStep;
   scenarios: FlowScenario[];
-  override?: "form" | "conversation";
-  onOverride: (m: "form" | "conversation") => void;
+  override?: Modality;
+  onOverride: (m: Modality) => void;
 }) {
   const kindLabel: Record<string, string> = {
     single: "Single select",
@@ -361,6 +396,9 @@ function BuilderRow({
     date: "Date",
     bodymap: "Body map picker",
     confirm: "Confirm on-file card",
+    info: "Info card",
+    consent: "Consent cards",
+    review: "Review card",
   };
   const effective = override ?? step.modality;
   const isOverridden = !!override && override !== step.modality;
@@ -404,7 +442,23 @@ function BuilderRow({
               onChange={(v) => onOverride(v)}
               options={[
                 {
-                  value: "form",
+                  value: "chat" as Modality,
+                  label: (
+                    <span className="inline-flex items-center gap-1">
+                      <MessageSquare className="h-3 w-3" /> Chat
+                    </span>
+                  ),
+                },
+                {
+                  value: "voice" as Modality,
+                  label: (
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="h-3 w-3" /> Voice
+                    </span>
+                  ),
+                },
+                {
+                  value: "form" as Modality,
                   label: (
                     <span className="inline-flex items-center gap-1">
                       <SlidersHorizontal className="h-3 w-3" /> Form
@@ -412,10 +466,10 @@ function BuilderRow({
                   ),
                 },
                 {
-                  value: "conversation",
+                  value: "picture" as Modality,
                   label: (
                     <span className="inline-flex items-center gap-1">
-                      <MessageSquare className="h-3 w-3" /> Chat
+                      <Camera className="h-3 w-3" /> Picture
                     </span>
                   ),
                 },
@@ -433,7 +487,9 @@ function BuilderRow({
                   </button>
                 </>
               ) : (
-                <span className="text-[10.5px] text-faint">Default: {step.modality}</span>
+                <span className="text-[10.5px] text-faint">
+                  Default: {MODALITY_LABEL[step.modality].en}
+                </span>
               )}
             </div>
           </div>

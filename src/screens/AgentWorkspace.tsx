@@ -12,12 +12,14 @@ import {
   Clock,
   FileText,
   Hand,
+  ImagePlus,
   Languages,
   MessageSquare,
   Pencil,
   Phone,
   Play,
   RotateCcw,
+  ScanLine,
   Search,
   Send,
   ShieldAlert,
@@ -29,7 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { isAttention, useApp } from "../store";
-import type { IntakeSession, Locale, Track, Verify } from "../types";
+import type { CardField, CardSide, IntakeSession, Locale, Track, Verify } from "../types";
 import {
   CHANNEL_LABEL,
   CONSENT_DEFS,
@@ -292,7 +294,7 @@ function SessionDetail({ session }: { session: IntakeSession }) {
   return (
     <div className="min-w-0 space-y-4">
       {/* Header */}
-      <div className="card p-5">
+      <div className="card p-5" data-demo="agent.header">
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-600 text-[14px] font-bold text-white">
             {initials}
@@ -339,7 +341,7 @@ function SessionDetail({ session }: { session: IntakeSession }) {
           </div>
           <div className="flex flex-wrap gap-2">
             {!written && session.mode === "ai" && (
-              <button className="btn-primary btn-sm" onClick={() => takeOver(session.id)}>
+              <button className="btn-primary btn-sm" data-demo="agent.takeover" onClick={() => takeOver(session.id)}>
                 <Hand className="h-3.5 w-3.5" /> Take over
               </button>
             )}
@@ -357,7 +359,7 @@ function SessionDetail({ session }: { session: IntakeSession }) {
         </div>
 
         {/* Verification chips */}
-        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+        <div className="mt-4 flex flex-wrap items-center gap-1.5" data-demo="agent.chips">
           <Chip
             className={
               session.identity.state === "V1"
@@ -419,7 +421,7 @@ function SessionDetail({ session }: { session: IntakeSession }) {
         </div>
 
         {/* Rule stamp */}
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-soft/45 px-4 py-3">
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-soft/45 px-4 py-3" data-demo="agent.ruleStamp">
           <div className="label">Rule stamp right now</div>
           <TrackChip track={stamp.track} />
           <VerifyChip verify={stamp.verify} />
@@ -427,16 +429,17 @@ function SessionDetail({ session }: { session: IntakeSession }) {
           <ActionChip level={allowed} label />
           <div className="min-w-[200px] flex-1 text-[11.5px] leading-snug text-muted">
             {session.gate === "G1"
-              ? "Gate G1 overrides the matrix: every track is capped at A0 — capture, explain and route only."
+              ? "Gate G1 overrides the matrix: every track is capped at A1 — capture, explain and route only."
               : `${stamp.note}: highest allowed action is ${allowed} at ${stamp.track} / ${stamp.verify}.`}
           </div>
         </div>
       </div>
 
       {session.gate === "G1" && (
+        <div data-demo="agent.gateBanner">
         <Banner tone="bad" icon={<ShieldAlert className="h-4 w-4" />}>
           <strong className="font-semibold">Gate G1 is closed{session.gateReason ? ` (${session.gateReason.replace("_", " ")})` : ""}.</strong>{" "}
-          Nothing can be written back or triggered. The session is capped at A0 until the consent/access requirement is met.
+          Nothing can be written back or triggered. The session is capped at A1 until the consent/access requirement is met.
           {openExceptions[0] && (
             <span className="mt-1 block">
               Open exception: <span className="font-semibold">{openExceptions[0].id}</span> ·{" "}
@@ -444,19 +447,22 @@ function SessionDetail({ session }: { session: IntakeSession }) {
             </span>
           )}
         </Banner>
+        </div>
       )}
 
       {/* Contextual next action */}
-      <NextAction
-        session={session}
-        allowed={allowed}
-        formatError
-        onTakeOver={() => takeOver(session.id)}
-        onRerun={(id) => rerunEligibility(session.id, id)}
-        onAdvanceClinical={() => advanceClinical(session.id)}
-        onConfirmWriteBack={() => confirmWriteBack(session.id)}
-        onOpenExceptions={() => setScreen("exceptions")}
-      />
+      <div data-demo="agent.nextaction">
+        <NextAction
+          session={session}
+          allowed={allowed}
+          formatError
+          onTakeOver={() => takeOver(session.id)}
+          onRerun={(id) => rerunEligibility(session.id, id)}
+          onAdvanceClinical={() => advanceClinical(session.id)}
+          onConfirmWriteBack={() => confirmWriteBack(session.id)}
+          onOpenExceptions={() => setScreen("exceptions")}
+        />
+      </div>
 
       {/* Tabs */}
       <div className="flex items-center gap-1 border-b border-line">
@@ -469,6 +475,7 @@ function SessionDetail({ session }: { session: IntakeSession }) {
         ).map(([id, label]) => (
           <button
             key={id}
+            data-demo={`agent.tab.${id}`}
             onClick={() => setTab(id)}
             className={cx(
               "-mb-px border-b-2 px-3.5 py-2.5 text-[12.5px] font-semibold transition-colors",
@@ -483,14 +490,24 @@ function SessionDetail({ session }: { session: IntakeSession }) {
       </div>
 
       {tab === "fields" && (
-        <FieldsTab
-          session={session}
-          consentNeedsAttention={consentNeedsAttention}
-          onEdit={(key, value) => agentEditField(session.id, key, value)}
-        />
+        <div data-demo="agent.fields">
+          <FieldsTab
+            session={session}
+            consentNeedsAttention={consentNeedsAttention}
+            onEdit={(key, value) => agentEditField(session.id, key, value)}
+          />
+        </div>
       )}
-      {tab === "transcript" && <TranscriptTab session={session} />}
-      {tab === "audit" && <AuditTab session={session} />}
+      {tab === "transcript" && (
+        <div data-demo="agent.transcript">
+          <TranscriptTab session={session} />
+        </div>
+      )}
+      {tab === "audit" && (
+        <div data-demo="agent.audit">
+          <AuditTab session={session} />
+        </div>
+      )}
     </div>
   );
 }
@@ -548,7 +565,7 @@ function NextAction({
   /* Written */
   if (session.status === "written" && session.writeBack) {
     return (
-      <Card className="border-emerald-200 bg-emerald-50/40">
+      <Card demo="agent.written" className="border-emerald-200 bg-emerald-50/40">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
             <CheckCircle2 className="h-5 w-5" />
@@ -602,8 +619,8 @@ function NextAction({
               <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">
                 {stage === "pending"
                   ? isPreop
-                    ? "Pre-op answers stay labelled patient-reported (V0 · A0). Informed consent for anesthesia/surgery is routed to the clinician — the automated flow never captures it as a checkbox."
-                    : "Patient-reported answers stay labelled patient-reported (V0 · A0). No diagnosis, no auto-triage. A red flag is surfaced to the clinical queue for human review only."
+                    ? "Pre-op answers stay labelled patient-reported (V0 · A1). Informed consent for anesthesia/surgery is routed to the clinician — the automated flow never captures it as a checkbox."
+                    : "Patient-reported answers stay labelled patient-reported (V0 · A1). No diagnosis, no auto-triage. A red flag is surfaced to the clinical queue for human review only."
                   : stage === "structured"
                     ? isPreop
                       ? "The nurse structured the pre-op set for review. The record is not confirmed and informed consent is not signed until a clinician confirms both."
@@ -615,12 +632,12 @@ function NextAction({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {stage === "pending" && (
-                <button className="btn-primary" onClick={onAdvanceClinical}>
+                <button className="btn-primary" data-demo="agent.advanceClinical" onClick={onAdvanceClinical}>
                   <Stethoscope className="h-4 w-4" /> MA/nurse: review &amp; structure (V3 · A2)
                 </button>
               )}
               {stage === "structured" && (
-                <button className="btn-primary" onClick={onAdvanceClinical}>
+                <button className="btn-primary" data-demo="agent.advanceClinical" onClick={onAdvanceClinical}>
                   <Stethoscope className="h-4 w-4" />{" "}
                   {isPreop
                     ? "Clinician: confirm record & informed consent (V4 · A3)"
@@ -628,7 +645,7 @@ function NextAction({
                 </button>
               )}
               {stage === "confirmed" && (
-                <button className="btn-primary" onClick={onConfirmWriteBack}>
+                <button className="btn-primary" data-demo="agent.confirmWriteBack" onClick={onConfirmWriteBack}>
                   <Send className="h-4 w-4" /> Confirm &amp; write back (A3)
                 </button>
               )}
@@ -649,7 +666,7 @@ function NextAction({
               >
                 {i + 1}.{" "}
                 {st === "pending"
-                  ? "Submitted (V0 · A0)"
+                  ? "Submitted (V0 · A1)"
                   : st === "structured"
                     ? "MA/nurse structures (V3 · A2)"
                     : isPreop
@@ -676,10 +693,10 @@ function NextAction({
                 ? "Interpreter or accessible format needed — routed to interpreter services"
                 : session.gateReason === "consent_declined"
                   ? "A required consent was declined — routed to compliance"
-                  : "Required consent pending — no write-back at A0"}
+                  : "Required consent pending — no write-back at A1"}
             </div>
             <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-muted">
-              Gate G1 caps every track at A0. Staff can still explain, capture and route — but nothing can be written
+              Gate G1 caps every track at A1. Staff can still explain, capture and route — but nothing can be written
               to the EHR/PM or trigger a downstream queue until the gate is open.
             </p>
           </div>
@@ -690,7 +707,7 @@ function NextAction({
               </button>
             )}
             {session.mode === "ai" && (
-              <button className="btn-primary btn-sm" onClick={onTakeOver}>
+              <button className="btn-primary btn-sm" data-demo="agent.next.takeover" onClick={onTakeOver}>
                 <Hand className="h-3.5 w-3.5" /> Take over to explain
               </button>
             )}
@@ -726,7 +743,7 @@ function NextAction({
                   : "Confirming records the required confirmation, commits the staged fields to the EHR/PM with the audit ID, and fires the mapped downstream triggers."}
             </p>
           </div>
-          <button className="btn-primary" onClick={onConfirmWriteBack}>
+          <button className="btn-primary" data-demo="agent.confirmWriteBack" onClick={onConfirmWriteBack}>
             <Send className="h-4 w-4" />{" "}
             {failed
               ? "Complete & retry write-back"
@@ -762,6 +779,7 @@ function NextAction({
           <div className="min-w-[220px] flex-1">
             <label className="label mb-1.5 block">Corrected member ID</label>
             <input
+              data-demo="agent.rerun.input"
               className={cx("input font-mono text-[13px] uppercase", error && "border-rose-400")}
               placeholder="e.g. AET4820193"
               value={memberId}
@@ -779,12 +797,13 @@ function NextAction({
               </div>
             )}
           </div>
-          <button className="btn-primary" onClick={submitRerun}>
+          <button className="btn-primary" data-demo="agent.rerun.submit" onClick={submitRerun}>
             <RotateCcw className="h-4 w-4" /> Re-run 270 / 271
           </button>
           <button
             className="btn-ghost btn-sm"
             type="button"
+            data-demo="agent.rerun.sample"
             onClick={() => {
               setMemberId(sampleId);
               setError(null);
@@ -820,7 +839,7 @@ function NextAction({
                 : "No open exception."}
             </p>
           </div>
-          <button className="btn-primary" onClick={onTakeOver}>
+          <button className="btn-primary" data-demo="agent.next.takeover" onClick={onTakeOver}>
             <Hand className="h-4 w-4" /> Take over session
           </button>
         </div>
@@ -863,7 +882,7 @@ function NextAction({
               Allowed action at {stampSummary(session)}: {allowed}. You can take over at any point.
             </p>
           </div>
-          <button className="btn-secondary btn-sm" onClick={onTakeOver}>
+          <button className="btn-secondary btn-sm" data-demo="agent.next.takeover" onClick={onTakeOver}>
             <Hand className="h-3.5 w-3.5" /> Take over
           </button>
         </div>
@@ -921,6 +940,98 @@ function FieldsTab({
         </Card>
       )}
 
+      {session.insuranceCard && (() => {
+        const card = session.insuranceCard!;
+        const sides = (["front", "back"] as CardSide[]).filter((side) => card[side]);
+        const allFields: Array<CardField & { side: CardSide }> = sides.flatMap((side) =>
+          (card[side]?.fields ?? []).map((f) => ({ ...f, side }))
+        );
+        return (
+          <div data-demo="agent.insuranceCard">
+            <Card pad={false} className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-indigo-50/50 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <ScanLine className="h-3.5 w-3.5 text-indigo-600" />
+                  <span className="text-[12.5px] font-semibold text-ink">
+                    Insurance card media · front/back photo capture
+                  </span>
+                </div>
+                <span className="text-[11px] text-muted">
+                  {allFields.length} fields extracted in-session · simulated OCR
+                </span>
+              </div>
+              <div className="grid gap-2 border-b border-line bg-soft/30 px-4 py-3 sm:grid-cols-2">
+                {sides.map((side) => {
+                  const cap = card[side]!;
+                  return (
+                    <div key={side} className="flex items-start gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                        <ImagePlus className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[12px] font-semibold text-ink">
+                            {side === "front" ? "Front of card" : "Back of card"}
+                          </span>
+                          <Chip className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" /> processed
+                          </Chip>
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-muted">
+                          {cap.source === "sample" ? "Sample photo (fictional)" : cap.fileName} ·{" "}
+                          {cap.fields.length} fields · {fmtClock(cap.capturedAt)}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="divide-y divide-line">
+                {allFields.map((f) => (
+                  <div key={`${f.side}-${f.key}`} className="flex flex-wrap items-start gap-3 px-4 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">
+                          {f.label.en}
+                        </span>
+                        <span className="font-mono text-[10px] text-faint">
+                          card.{f.side}.{f.key}
+                        </span>
+                        <Chip className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+                          photo · OCR {f.confidence}%
+                        </Chip>
+                      </div>
+                      <div className="mt-0.8 break-words text-[13px] leading-relaxed text-ink">{f.value}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {card.checks && card.checks.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-soft/30 px-4 py-2.5">
+                  <span className="text-[11px] font-semibold text-muted">Cross-check with answers:</span>
+                  {card.checks.map((c) => (
+                    <Chip
+                      key={c.label}
+                      className={
+                        c.ok
+                          ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                          : "bg-rose-50 text-rose-700 ring-rose-200"
+                      }
+                    >
+                      {c.ok ? <Check className="h-3 w-3" /> : <CircleAlert className="h-3 w-3" />} {c.label}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              <div className="border-t border-line px-4 py-2 text-[11px] leading-relaxed text-faint">
+                Media evidence stays attached to the session; only confirmed fields are written to the chart
+                (member ID is patient-confirmed V0 before eligibility).
+              </div>
+            </Card>
+          </div>
+        );
+      })()}
+
       {groups.map((g) => {
         if (g.keys.length === 0) return null;
         return (
@@ -955,6 +1066,11 @@ function FieldsTab({
                         {a.source === "staff" && (
                           <Chip className="bg-amber-50 text-amber-800 ring-amber-200">
                             source: staff
+                          </Chip>
+                        )}
+                        {a.capture === "insurance-card" && (
+                          <Chip className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+                            <ImagePlus className="h-3 w-3" /> from card photo
                           </Chip>
                         )}
                       </div>
@@ -1197,6 +1313,7 @@ const AUDIT_TYPE_STYLE: Record<string, string> = {
   writeback: "bg-emerald-50 text-emerald-700 ring-emerald-200",
   exception: "bg-rose-50 text-rose-700 ring-rose-200",
   quality: "bg-violet-50 text-violet-700 ring-violet-200",
+  media: "bg-indigo-50 text-indigo-700 ring-indigo-200",
 };
 
 function AuditTab({ session }: { session: IntakeSession }) {

@@ -52,7 +52,7 @@ const QUICK_RESOLUTIONS: Partial<Record<ExceptionReason, string[]>> = {
   ],
   "CONSENT-DECLINED": [
     "Compliance re-explained consent to treatment in the patient's language; patient signed v2026.1.",
-    "Patient declined care; session remains at A0, no write-back; PCP notified.",
+    "Patient declined care; session remains at A1, no write-back; PCP notified.",
   ],
   "CONSENT-MISSING": [
     "Missing consent item sent and signed in the patient's language; gate reopened to G0.",
@@ -235,7 +235,7 @@ export default function ExceptionQueue() {
         )}
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-3" data-demo="exceptions.list">
         {filtered.length === 0 && (
           <Card>
             <div className="flex flex-col items-center justify-center py-10 text-center">

@@ -16,12 +16,19 @@ export function Card({
   children,
   className,
   pad = true,
+  demo,
 }: {
   children: ReactNode;
   className?: string;
   pad?: boolean;
+  /** data-demo id targeted by the one-click demo director. */
+  demo?: string;
 }) {
-  return <div className={cx("card", pad && "card-pad", className)}>{children}</div>;
+  return (
+    <div data-demo={demo} className={cx("card", pad && "card-pad", className)}>
+      {children}
+    </div>
+  );
 }
 
 export function Chip({
@@ -74,10 +81,9 @@ export function VerifyChip({ verify, label = true }: { verify: Verify; label?: b
 
 export function ActionChip({ level, label = false }: { level: ActionLevel; label?: boolean }) {
   const names: Record<ActionLevel, string> = {
-    A0: "Capture & show",
-    A1: "Check & show",
-    A2: "Stage for confirm",
-    A3: "Write back",
+    A1: "Capture & show",
+    A2: "Check, stage & show",
+    A3: "Write back & trigger",
   };
   return (
     <Chip className={ACTION_STYLES[level]}>
@@ -95,7 +101,7 @@ export function GateChip({ gate }: { gate: Gate }) {
           ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
           : "bg-rose-50 text-rose-700 ring-rose-200"
       }
-      title={gate === "G0" ? "Gate open — consents present, language need met" : "Gate closed — all tracks capped at A0"}
+      title={gate === "G0" ? "Gate open — consents present, language need met" : "Gate closed — all tracks capped at A1"}
     >
       {gate}
       <span className="font-medium opacity-80">{gate === "G0" ? " Open" : " Blocked"}</span>

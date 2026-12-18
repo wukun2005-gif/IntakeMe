@@ -1,0 +1,43 @@
+# 只上传静态 demo 真正需要的东西：package*.json / index.html / vite.config.ts /
+# tsconfig.json / src / public。根目录里的研究文档、脚本、备份和 env 都不上传。
+.env
+.env.*
+node_modules/
+dist/
+dist-*/
+.vercel/
+.workbuddy/
+.workbuddy-ai/
+.DS_Store
+
+# docs / research material
+*.md
+*.txt
+/*.docx
+/*.doc
+/*.pdf
+/*.png
+/*.jpg
+*.bak-*
+*.log
+LICENSE
+
+# local tooling and one-off research scripts
+/scripts/
+/tts/
+/pdd-assets/
+.git/
+.verify_*
+.pdd_*
+.chunk_*
+.tr_*
+.runs.json
+.body.json
+.wtexts.json
+.numbered.txt
+.apply_translation.py
+.make_fig1_en.py
+.translate_guide.md
+intake-me-pdd-prompt.md
+patient-intake-market-research-prompt.md
+raw ideas.txt

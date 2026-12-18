@@ -2,41 +2,67 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  AudioLines,
   BadgeCheck,
   Bot,
   CalendarClock,
+  Camera,
   Check,
   CheckCircle2,
   CircleAlert,
+  CreditCard,
   Globe2,
   Hand,
   Hourglass,
+  ImagePlus,
   Languages,
+  Loader2,
   MapPin,
   MessageSquare,
+  Mic,
   Pause,
   Phone,
+  PhoneCall,
   Pill,
   Play,
+  RefreshCw,
   RotateCcw,
+  ScanLine,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Stethoscope,
+  Upload,
   UserRound,
+  Volume2,
   X,
 } from "lucide-react";
 import { useApp, countCompletedSteps } from "../store";
-import type { ConsentId, ConsentRecord, FlowScenario, IntakeSession, Locale } from "../types";
+import type {
+  CardField,
+  CardSide,
+  ConsentId,
+  ConsentRecord,
+  FlowScenario,
+  IntakeSession,
+  Locale,
+  Modality,
+} from "../types";
 import {
   ALL_STEPS,
   BODY_REGIONS,
   FLOW_ORDER,
+  MODALITY_LABEL,
   answerDisplay,
+  answerValue,
   getStep,
+  isMinorDob,
+  isModalityQuestion,
   optionLabel,
   pt,
   remainingSteps,
+  resolveModality,
   stepApplies,
   type FlowStep,
 } from "../flows";
@@ -44,6 +70,7 @@ import {
   CONSENT_DEFS,
   FIELD_MAP_SEED,
   consentDef,
+  payerDef,
   SERVICE_DATE_LABEL,
 } from "../rules";
 import {
@@ -55,13 +82,31 @@ import {
   fmtClock,
 } from "../engine";
 import { Banner, Card, Chip, PageHeader, TrackChip, VerifyChip, cx } from "../components/ui";
+import {
+  playSpeech,
+  streamSpeech,
+  voiceCallClip,
+  type SpeechHandle,
+  type StreamHandle,
+} from "../voice";
+import { useDemoStore } from "../demo/demoStore";
+import AdaptiveConversation from "../components/demo/AdaptiveConversation";
 
 const SCENARIO_TABS: { id: FlowScenario; label: string; icon: typeof Phone }[] = [
   { id: "new-patient", label: "New patient call", icon: Phone },
+  { id: "card-upload", label: "Insurance card photos", icon: Camera },
   { id: "clinical", label: "Clinical pre-visit", icon: Stethoscope },
   { id: "established", label: "Established SMS update", icon: MessageSquare },
   { id: "preop", label: "Pre-op / telehealth", icon: CalendarClock },
+  { id: "voice-call", label: "Voice-only phone call", icon: PhoneCall },
 ];
+
+const MODALITY_ICON: Record<Modality, typeof Phone> = {
+  chat: MessageSquare,
+  voice: PhoneCall,
+  form: SlidersHorizontal,
+  picture: Camera,
+};
 
 export default function PatientSession() {
   const sessions = useApp((s) => s.sessions);
@@ -78,7 +123,7 @@ export default function PatientSession() {
       <PageHeader
         eyebrow="Patient-facing · prototype"
         title="Patient intake session"
-        subtitle="One session record, one question or form card at a time. The format follows the question type — form controls for structured answers, conversation for open description — and language switches instantly without losing a single answer."
+        subtitle="Conversation-first, multi-modal intake: conversational text 3.5 : conversational voice 3.5 : form 2 : picture 1, with one session record. On a voice-only channel the mix becomes 10 : 0 : 0 : 0 — every question is spoken regardless of question type. The next question, step and modality follow the previous answer — insurance type selects subscriber fields, a minor selects caregiver authority, pre-op and telehealth select their own branches, a screener cutoff selects escalation — and language switching is one application of the same mechanism."
         actions={
           <>
             <button className="btn-secondary btn-sm" onClick={() => setScreen("overview")}>
@@ -135,7 +180,216 @@ export default function PatientSession() {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Feature 2 · listening-led conversation view                          */
+/* ------------------------------------------------------------------ */
+
+const CONV_PHASES = [
+  { id: "connect", label: "Connect" },
+  { id: "invite", label: "Invite" },
+  { id: "respond", label: "Respond" },
+  { id: "clarify", label: "Clarify" },
+  { id: "check", label: "Check" },
+  { id: "close", label: "Close" },
+] as const;
+
+/** Six-phase rail. Only shown while a demo drives the phase (`feature2` W2).
+ *  The rail is a progress indicator only. Each phase's sentence lives inside
+ *  the conversation transcript (PHASE_MARKERS), not here. */
+function ConversationRail() {
+  const phase = useDemoStore((s) => s.convPhase);
+  if (!phase) return null;
+  const idx = CONV_PHASES.findIndex((p) => p.id === phase);
+  return (
+    <Card demo="fw.rail" className="p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <AudioLines className="h-3.5 w-3.5 text-brand-600" />
+          <span className="label">Listening-led conversation</span>
+        </div>
+        <span className="text-[11px] text-muted">
+          Phase {idx + 1} of {CONV_PHASES.length}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {CONV_PHASES.map((p, i) => (
+          <div
+            key={p.id}
+            data-demo={`fw.phase.${p.id}`}
+            className={cx(
+              "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] font-semibold",
+              i < idx
+                ? "border-brand-200 bg-brand-50 text-brand-700"
+                : i === idx
+                  ? "border-brand-600 bg-brand-600 text-white"
+                  : "border-line bg-white text-faint"
+            )}
+          >
+            <span
+              className={cx(
+                "flex h-4 w-4 items-center justify-center rounded-full text-[9px]",
+                i <= idx ? "bg-white/70 text-brand-700" : "bg-soft text-faint"
+              )}
+            >
+              {i < idx ? "✓" : i + 1}
+            </span>
+            {p.label}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Memory view for the demo: fact memory is stamped and rechecked; interaction
+ *  memory is what no EHR keeps. The correction control is live so the demo can
+ *  show that remembered items stay visible and correctable. */
+function ConversationMemory() {
+  const phase = useDemoStore((s) => s.convPhase);
+  const [corrected, setCorrected] = useState(false);
+  if (!phase) return null;
+  return (
+    <Card demo="fw.memory" className="p-4">
+      <div className="mb-2 flex items-center gap-1.5">
+        <Sparkles className="h-3.5 w-3.5 text-brand-600" />
+        <span className="label">What I remember about you</span>
+      </div>
+      <div className="space-y-2.5 text-[12px] leading-snug text-ink">
+        <div data-demo="fw.memory.fact">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-muted" />
+            <span className="font-semibold">Plan active · verified 6 days ago</span>
+          </div>
+          <div className="mt-0.5 pl-5 text-[11px] text-muted">Payer confirmed · V2 · recheck before the visit</div>
+        </div>
+        <div className="border-t border-line pt-2.5" data-demo="fw.memory.interaction">
+          <div className="font-semibold">How you answer best</div>
+          <div className="mt-0.5 text-[11.5px] text-muted">
+            Short answers, time to think. Uses “water pill” for the bp medicine.
+          </div>
+        </div>
+        {corrected && (
+          <div
+            data-demo="fw.memory.corrected"
+            className="rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-[11.5px] text-brand-800"
+          >
+            Updated: “water pill” means lisinopril. Kept in your own words, stamped today.
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        data-demo="fw.memory.correct"
+        onClick={() => setCorrected(true)}
+        disabled={corrected}
+        className="btn-secondary btn-sm mt-3 w-full"
+      >
+        {corrected ? "Correction saved" : "Correct something I remembered"}
+      </button>
+    </Card>
+  );
+}
+
+/** The behavior library from Feature 2.2, shown as a live checklist during the
+ *  demo. Each chip lights when the conversation is doing that thing; the note
+ *  under it says which turn or field it happened on. */
+const FW_BEHAVIORS: { group: string; items: { id: string; label: string; note: string }[] }[] = [
+  {
+    group: "Narrative quality",
+    items: [
+      { id: "belief", label: "Belief and fact kept apart", note: "Turn 2 · “I think it's just my neck” is stored as how he sees it, not as a finding." },
+      { id: "premature", label: "Early conclusion gently held", note: "Turn 4 · “It's probably nothing” is not accepted or argued with; the question gets smaller." },
+      { id: "correction", label: "A correction is heard, not scored", note: "Turn 10 · Left arm becomes right arm, and the next question follows the change." },
+    ],
+  },
+  {
+    group: "Questioning intelligence",
+    items: [
+      { id: "validate", label: "Validate, then explore", note: "Turn 3 · His words are repeated back before the next question is asked." },
+      { id: "infogain", label: "Next question chosen by what it adds", note: "Turn 5 · One question that narrows the picture most: sudden or gradual." },
+      { id: "goal", label: "Whole-session goal steers the list", note: "Turn 16 · He is tired of questions, so the list collapses to the one thing still missing." },
+    ],
+  },
+  {
+    group: "Team and rhythm",
+    items: [
+      { id: "listener", label: "A listener in the background", note: "Turn 1 · The assistant listens for meaning and fills the record itself." },
+      { id: "phases", label: "Phases are named, not hidden", note: "Each phase boundary is written into the transcript." },
+      { id: "timeline", label: "Timeline built together", note: "Turn 9 · Worse last week, better today: confirmed before it is saved." },
+      { id: "roles", label: "Listening, asking, recording split", note: "Turn 20 · The assistant says it is switching from listening to confirming." },
+    ],
+  },
+  {
+    group: "Adaptation to the person",
+    items: [
+      { id: "state", label: "Hesitation changes pace and wording", note: "Turn 7 · After “sorry, what was the question”, the same question is rephrased and slowed." },
+      { id: "multimodal", label: "Photo, voice and text in one thread", note: "Turn 12 · A pill bottle photo becomes a medicine entry inside the conversation." },
+      { id: "skip", label: "Skip is allowed, no penalty", note: "Turn 14 · Family history is skipped and stays on the list for later." },
+      { id: "defer", label: "Defer and resume, nothing lost", note: "Turn 19 · He has a minute, so only the must-ask is asked and the rest is sent by text." },
+    ],
+  },
+  {
+    group: "Memory",
+    items: [
+      { id: "fact", label: "Facts carry a source and a date", note: "Plan active, verified 6 days ago, rechecked before the visit." },
+      { id: "interaction", label: "Preferences remembered and correctable", note: "Turn 22 · He hears that his short-question preference carried over." },
+    ],
+  },
+];
+
+function BehaviorPanel() {
+  const phase = useDemoStore((s) => s.convPhase);
+  const active = useDemoStore((s) => s.fwBehavior);
+  if (!phase) return null;
+  const current = FW_BEHAVIORS.flatMap((g) => g.items).find((b) => b.id === active);
+  return (
+    <Card demo="fw.behaviors" className="p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="label">What the conversation is doing</span>
+        <span className="text-[11px] text-muted">
+          {active ? "1 active" : "watching"}
+        </span>
+      </div>
+      <div className="space-y-2.5">
+        {FW_BEHAVIORS.map((g) => (
+          <div key={g.group}>
+            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-faint">
+              {g.group}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {g.items.map((b) => (
+                <span
+                  key={b.id}
+                  data-demo={`fw.behavior.${b.id}`}
+                  className={cx(
+                    "rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
+                    active === b.id
+                      ? "border-brand-600 bg-brand-600 text-white"
+                      : "border-line bg-white text-muted"
+                  )}
+                >
+                  {b.label}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      {current && (
+        <div
+          data-demo="fw.behavior.note"
+          className="mt-3 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1.5 text-[11.5px] leading-snug text-brand-800"
+        >
+          {current.note}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function PatientBody({ session }: { session: IntakeSession }) {
+  const convTurn = useDemoStore((s) => s.convTurn);
+  const live = convTurn > 0;
   const terminal = ["handoff", "blocked", "pending_review", "staged", "written", "paused"].includes(
     session.status
   );
@@ -146,10 +400,24 @@ function PatientBody({ session }: { session: IntakeSession }) {
         <div>
           <PatientTopBar session={session} />
           <div className="mt-4">
+            <ConversationRail />
+          </div>
+          <div className="mt-4">
+            <AdaptiveConversation />
+          </div>
+          <div className="mt-4" data-demo="terminal.card">
             <TerminalState session={session} />
           </div>
         </div>
-        <SidePanels session={session} />
+        <div className="min-w-0" data-demo="patient.collected">
+          <div className="mb-4">
+            <BehaviorPanel />
+          </div>
+          <div className="mb-4">
+            <ConversationMemory />
+          </div>
+          <SidePanels session={session} />
+        </div>
       </div>
     );
   }
@@ -159,10 +427,32 @@ function PatientBody({ session }: { session: IntakeSession }) {
       <div>
         <PatientTopBar session={session} />
         <div className="mt-4">
-          <StepRenderer session={session} />
+          <ConversationRail />
         </div>
+        <div className="mt-4">
+          <AdaptiveConversation>
+            {live && (
+              <div data-demo="patient.stepCard" className="pt-1">
+                <StepRenderer session={session} />
+              </div>
+            )}
+          </AdaptiveConversation>
+        </div>
+        {!live && (
+          <div className="mt-4" data-demo="patient.stepCard">
+            <StepRenderer session={session} />
+          </div>
+        )}
       </div>
-      <SidePanels session={session} />
+      <div className="min-w-0" data-demo="patient.collected">
+        <div className="mb-4">
+          <BehaviorPanel />
+        </div>
+        <div className="mb-4">
+          <ConversationMemory />
+        </div>
+        <SidePanels session={session} />
+      </div>
     </div>
   );
 }
@@ -174,6 +464,8 @@ function PatientBody({ session }: { session: IntakeSession }) {
 function PatientTopBar({ session }: { session: IntakeSession }) {
   const setPatientLocale = useApp((s) => s.setPatientLocale);
   const togglePause = useApp((s) => s.togglePause);
+  const setVoiceOnly = useApp((s) => s.setVoiceOnly);
+  const overrides = useApp((s) => s.modalityOverrides);
   const locale = session.locale;
   const t = (en: string, es: string) => (locale === "es" ? es : en);
   const step = getStep(session.stepId);
@@ -190,6 +482,12 @@ function PatientTopBar({ session }: { session: IntakeSession }) {
     .join("");
 
   const isLive = ["in_progress", "paused"].includes(session.status);
+  const effectiveModality: Modality | null = step
+    ? isModalityQuestion(step)
+      ? resolveModality(session, step, overrides)
+      : step.modality
+    : null;
+  const ModalityIcon = effectiveModality ? MODALITY_ICON[effectiveModality] : Check;
 
   return (
     <div className="card overflow-hidden">
@@ -207,6 +505,11 @@ function PatientTopBar({ session }: { session: IntakeSession }) {
                   ? t("SMS link", "Enlace por SMS")
                   : t("Web link", "Enlace web")}
             </Chip>
+            {session.voiceOnly && (
+              <Chip className="bg-brand-600 text-white ring-brand-600">
+                <PhoneCall className="h-3 w-3" /> {t("Voice-only", "Solo voz")} · 10 : 0 : 0 : 0
+              </Chip>
+            )}
           </div>
           <div className="mt-0.5 text-[12px] text-muted">
             {t("Session", "Sesión")} {session.id} ·{" "}
@@ -220,6 +523,7 @@ function PatientTopBar({ session }: { session: IntakeSession }) {
             {(["en", "es"] as Locale[]).map((loc) => (
               <button
                 key={loc}
+                data-demo={`patient.locale.${loc}`}
                 onClick={() => setPatientLocale(session.id, loc)}
                 disabled={session.status === "written"}
                 className={cx(
@@ -240,7 +544,36 @@ function PatientTopBar({ session }: { session: IntakeSession }) {
           </div>
           {isLive && (
             <button
+              className={cx(
+                "btn-sm",
+                session.voiceOnly
+                  ? "inline-flex items-center justify-center gap-2 rounded-lg border border-brand-300 bg-brand-50 px-2.5 py-1.5 text-[12px] font-semibold text-brand-800 transition-colors hover:bg-brand-100"
+                  : "btn-secondary"
+              )}
+              data-demo="patient.voiceOnly"
+              onClick={() => setVoiceOnly(session.id, !session.voiceOnly)}
+              title={
+                session.voiceOnly
+                  ? t(
+                      "Voice-only channel: every question is spoken (10 : 0 : 0 : 0). Click to restore the multi-modal mix.",
+                      "Canal solo de voz: todas las preguntas se leen en voz alta (10 : 0 : 0 : 0). Haga clic para volver a la mezcla multimodal."
+                    )
+                  : t(
+                      "Switch the interaction channel to voice-only — every question becomes conversational voice (10 : 0 : 0 : 0)",
+                      "Cambiar el canal a solo voz: todas las preguntas usan voz conversacional (10 : 0 : 0 : 0)"
+                    )
+              }
+            >
+              <PhoneCall className="h-3.5 w-3.5" />{" "}
+              {session.voiceOnly
+                ? t("Voice-only: on", "Solo voz: sí")
+                : t("Voice-only: off", "Solo voz: no")}
+            </button>
+          )}
+          {isLive && (
+            <button
               className="btn-secondary btn-sm"
+              data-demo="patient.pause"
               onClick={() => togglePause(session.id)}
               title={t("Save answers and pause", "Guardar respuestas y pausar")}
             >
@@ -269,17 +602,18 @@ function PatientTopBar({ session }: { session: IntakeSession }) {
               style={{ width: `${Math.max(pct, 4)}%` }}
             />
           </div>
-          <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted">
-            {step.kind === "conversation" ? (
-              <>
-                <MessageSquare className="h-3.5 w-3.5" /> {t("Conversation", "Conversación")}
-              </>
-            ) : (
-              <>
-                <Check className="h-3.5 w-3.5" /> {t("Form card", "Tarjeta de formulario")}
-              </>
-            )}
-          </div>
+          {effectiveModality && (
+            <div
+              className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted"
+              data-demo="patient.modality"
+            >
+              <ModalityIcon className="h-3.5 w-3.5" />{" "}
+              {MODALITY_LABEL[effectiveModality][locale]}
+              <span className="hidden text-faint lg:inline">
+                · {session.voiceOnly ? "10 : 0 : 0 : 0" : "3.5 : 3.5 : 2 : 1"}
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -290,16 +624,10 @@ function PatientTopBar({ session }: { session: IntakeSession }) {
 /* Step renderer                                                       */
 /* ------------------------------------------------------------------ */
 
-function resolveModality(
-  step: FlowStep,
-  overrides: Record<string, "form" | "conversation">
-): "form" | "conversation" {
-  if (!step.toggleable) return step.modality;
-  return overrides[step.id] ?? step.modality;
-}
-
 function StepRenderer({ session }: { session: IntakeSession }) {
   const overrides = useApp((s) => s.modalityOverrides);
+  const convTurn = useDemoStore((s) => s.convTurn);
+  const liveConsult = convTurn > 0;
   const locale = session.locale;
   const step = getStep(session.stepId);
   if (!step) {
@@ -323,19 +651,22 @@ function StepRenderer({ session }: { session: IntakeSession }) {
   )
     return <ReviewStep session={session} />;
 
-  const modality = resolveModality(step, overrides);
+  const modality = resolveModality(session, step, overrides);
   const key = `${step.id}-${modality}-${locale}`;
+
+  if (modality === "voice") {
+    return <VoiceStep key={key} session={session} step={step} compact={liveConsult} />;
+  }
+  if (modality === "picture") {
+    if (step.kind === "bodymap") return <BodyMapStep key={key} session={session} step={step} />;
+    return <PictureStep key={key} session={session} step={step} />;
+  }
+  if (modality === "chat") {
+    return <ConversationStep key={key} session={session} step={step} compact={liveConsult} />;
+  }
 
   if (step.kind === "confirm") return <ConfirmStep key={key} session={session} step={step} />;
   if (step.kind === "bodymap") return <BodyMapStep key={key} session={session} step={step} />;
-
-  if (
-    modality === "conversation" &&
-    ["single", "multi", "grid", "text", "conversation"].includes(step.kind)
-  ) {
-    return <ConversationStep key={key} session={session} step={step} />;
-  }
-
   if (step.kind === "single") return <SingleStep key={key} session={session} step={step} />;
   if (step.kind === "multi" || step.kind === "grid")
     return <MultiStep key={key} session={session} step={step} grid={step.kind === "grid"} />;
@@ -380,14 +711,17 @@ function SampleButton({
   sample,
   locale,
   onUse,
+  demo,
 }: {
   sample: { en: string; es: string };
   locale: Locale;
   onUse: (v: string) => void;
+  demo?: string;
 }) {
   return (
     <button
       type="button"
+      data-demo={demo}
       onClick={() => onUse(sample[locale] ?? sample.en)}
       className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-brand-300 bg-brand-50/60 px-2.5 py-1.5 text-[11.5px] font-semibold text-brand-700 transition-colors hover:bg-brand-50"
     >
@@ -426,6 +760,7 @@ function SingleStep({ session, step }: { session: IntakeSession; step: FlowStep 
               <button
                 key={opt.value}
                 type="button"
+                data-demo={`option.${step.id}.${opt.value}`}
                 onClick={() => setSelected(opt.value)}
                 aria-pressed={active}
                 className={cx(
@@ -449,13 +784,19 @@ function SingleStep({ session, step }: { session: IntakeSession; step: FlowStep 
           })}
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={!selected} className="btn-primary">
+          <button
+            type="submit"
+            data-demo={`action.${step.id}.submit`}
+            disabled={!selected}
+            className="btn-primary"
+          >
             {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
           </button>
           {sample && (
             <SampleButton
               sample={{ en: sample.label.en, es: sample.label.es }}
               locale={locale}
+              demo={`action.${step.id}.sample`}
               onUse={() => setSelected(sample.value)}
             />
           )}
@@ -511,6 +852,7 @@ function MultiStep({
               <button
                 key={opt.value}
                 type="button"
+                data-demo={`option.${step.id}.${opt.value}`}
                 onClick={() => setSelected((prev) => toggleMulti(prev, opt.value))}
                 aria-pressed={active}
                 className={cx(
@@ -537,11 +879,21 @@ function MultiStep({
           <p className="mt-3 text-[12px] text-faint">{pt(locale, "selectAtLeastOne")}</p>
         )}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={selected.length === 0} className="btn-primary">
+          <button
+            type="submit"
+            data-demo={`action.${step.id}.submit`}
+            disabled={selected.length === 0}
+            className="btn-primary"
+          >
             {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
           </button>
           {step.sample && (
-            <SampleButton sample={step.sample} locale={locale} onUse={() => setSelected(sampleList)} />
+            <SampleButton
+              sample={step.sample}
+              locale={locale}
+              demo={`action.${step.id}.sample`}
+              onUse={() => setSelected(sampleList)}
+            />
           )}
         </div>
       </form>
@@ -580,6 +932,7 @@ function TextStep({ session, step }: { session: IntakeSession; step: FlowStep })
         {isDate ? (
           <input
             type="date"
+            data-demo={`input.${step.id}`}
             className={cx("input max-w-[240px] text-[15px]", error && "border-rose-400 focus:border-rose-500")}
             value={value}
             max={new Date().toISOString().slice(0, 10)}
@@ -591,6 +944,7 @@ function TextStep({ session, step }: { session: IntakeSession; step: FlowStep })
         ) : isLong ? (
           <textarea
             rows={3}
+            data-demo={`input.${step.id}`}
             className={cx("input resize-none text-[15px]", error && "border-rose-400 focus:border-rose-500")}
             placeholder={step.placeholder?.[locale]}
             value={value}
@@ -602,6 +956,7 @@ function TextStep({ session, step }: { session: IntakeSession; step: FlowStep })
         ) : (
           <input
             type="text"
+            data-demo={`input.${step.id}`}
             className={cx("input text-[15px]", error && "border-rose-400 focus:border-rose-500")}
             placeholder={step.placeholder?.[locale]}
             value={value}
@@ -619,13 +974,14 @@ function TextStep({ session, step }: { session: IntakeSession; step: FlowStep })
           </div>
         )}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-primary">
+          <button type="submit" data-demo={`action.${step.id}.submit`} className="btn-primary">
             {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
           </button>
           {step.sample && (
             <SampleButton
               sample={step.sample}
               locale={locale}
+              demo={`action.${step.id}.sample`}
               onUse={(v) => {
                 setValue(v);
                 setError(null);
@@ -670,11 +1026,19 @@ function ConfirmStep({ session, step }: { session: IntakeSession; step: FlowStep
         )}
       </div>
       <div className="mt-5 flex flex-wrap gap-2.5">
-        <button className="btn-primary" onClick={() => submitAnswer(session.id, "same")}>
+        <button
+          className="btn-primary"
+          data-demo={`action.${step.id}.same`}
+          onClick={() => submitAnswer(session.id, "same")}
+        >
           <Check className="h-4 w-4" />
           {isInsurance ? t("Same plan", "Mismo plan") : t("Still correct", "Sigue correcto")}
         </button>
-        <button className="btn-secondary" onClick={() => submitAnswer(session.id, "change")}>
+        <button
+          className="btn-secondary"
+          data-demo={`action.${step.id}.change`}
+          onClick={() => submitAnswer(session.id, "change")}
+        >
           {isInsurance ? t("Change plan", "Cambiar plan") : t("Change", "Cambiar")}
         </button>
       </div>
@@ -740,6 +1104,7 @@ function BodyMapStep({ session, step }: { session: IntakeSession; step: FlowStep
                 <button
                   key={r.id}
                   type="button"
+                  data-demo={`option.bodyMap.${r.id}`}
                   onClick={() => toggle(r.id)}
                   aria-pressed={active}
                   className={cx(
@@ -759,7 +1124,11 @@ function BodyMapStep({ session, step }: { session: IntakeSession; step: FlowStep
               ? "Puede marcar varias zonas o continuar sin marcar ninguna. Esto ayuda a su equipo de atención a ubicar lo que describe; no es un diagnóstico."
               : "You can tap more than one area, or continue without selecting any. This helps your care team locate what you describe — it is not a diagnosis."}
           </p>
-          <button className="btn-primary mt-5" onClick={() => submitAnswer(session.id, selected)}>
+          <button
+            className="btn-primary mt-5"
+            data-demo="action.bodyMap.continue"
+            onClick={() => submitAnswer(session.id, selected)}
+          >
             {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -821,7 +1190,7 @@ function Bubble({
   );
 }
 
-function ConversationStep({ session, step }: { session: IntakeSession; step: FlowStep }) {
+function ConversationStep({ session, step, compact = false }: { session: IntakeSession; step: FlowStep; compact?: boolean }) {
   const submitAnswer = useApp((s) => s.submitAnswer);
   const locale = session.locale;
   const t = (en: string, es: string) => (locale === "es" ? es : en);
@@ -831,9 +1200,13 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const recent = session.transcript.slice(-4);
+  const isConfirm = step.kind === "confirm";
+  const isBodyMap = step.kind === "bodymap";
   const isChoice = step.kind === "single" || step.kind === "multi" || step.kind === "grid";
+  const isInsurance = step.id === "confirmInsurance";
   const options = step.options ?? [];
   const sampleList = step.sample ? step.sample[locale].split(",") : [];
+  const onFileValue = step.onFileKey ? session.onFile?.[step.onFileKey] : undefined;
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -854,13 +1227,134 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
     submitAnswer(session.id, value.trim());
   };
 
+  if (compact) {
+    // Conversation reply: the patient's next message, inline in the thread.
+    return (
+      <div className="space-y-2" data-demo={`chat.reply.${step.id}`}>
+        <div className="flex justify-start">
+          <div className="max-w-[88%]">
+            <div
+              data-demo={`chat.${step.id}.prompt`}
+              className="rounded-2xl rounded-bl-md border border-line bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink"
+            >
+              {step.prompt[locale]}
+              {step.helper && (
+                <div className="mt-1 text-[12px] leading-snug text-muted">{step.helper[locale]}</div>
+              )}
+            </div>
+          </div>
+        </div>
+        {isChoice ? (
+          <>
+            <div className="flex flex-wrap justify-end gap-2">
+              {options.map((opt) => {
+                const active = selected.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-demo={`option.${step.id}.${opt.value}`}
+                    aria-pressed={active}
+                    onClick={() =>
+                      setSelected((prev) => {
+                        if (step.kind === "single") return active ? [] : [opt.value];
+                        return toggleMulti(prev, opt.value);
+                      })
+                    }
+                    className={cx(
+                      "rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors",
+                      active
+                        ? "border-brand-600 bg-brand-600 text-white"
+                        : "border-line bg-white text-ink hover:border-line-strong"
+                    )}
+                  >
+                    {opt.label[locale]}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              {step.sample && (
+                <SampleButton
+                  sample={step.sample}
+                  locale={locale}
+                  demo={`action.${step.id}.sample`}
+                  onUse={() => setSelected(sampleList)}
+                />
+              )}
+              <button
+                className="btn-primary btn-sm"
+                data-demo={`action.${step.id}.submit`}
+                onClick={submit}
+                disabled={selected.length === 0}
+              >
+                <Send className="h-4 w-4" /> {pt(locale, "send")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-end justify-end gap-2">
+              <textarea
+                rows={2}
+                data-demo={`input.${step.id}`}
+                className={cx(
+                  "input max-w-[70%] resize-none text-[13.5px]",
+                  error && "border-rose-400 focus:border-rose-500"
+                )}
+                placeholder={
+                  step.placeholder?.[locale] ?? pt(locale, "typeAnswer")
+                }
+                value={value}
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+              <button
+                className="btn-primary shrink-0"
+                data-demo={`action.${step.id}.submit`}
+                onClick={submit}
+                aria-label={pt(locale, "send")}
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </div>
+            {step.sample && (
+              <div className="flex justify-end">
+                <SampleButton
+                  sample={step.sample}
+                  locale={locale}
+                  demo={`action.${step.id}.sample`}
+                  onUse={(v) => {
+                    setValue(v);
+                    setError(null);
+                  }}
+                />
+              </div>
+            )}
+            {error && (
+              <div className="flex justify-end text-[12px] font-medium text-rose-700">{error}</div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <Card className="overflow-hidden" pad={false}>
       <div className="border-b border-line px-5 py-4 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
           <TrackChip track={step.track} />
           <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
-            <MessageSquare className="h-3 w-3" /> {t("Conversation", "Conversación")}
+            <MessageSquare className="h-3 w-3" /> {MODALITY_LABEL.chat[locale]}
           </Chip>
           <Chip className="bg-white text-muted ring-line">V0 · {t("patient-reported", "reportado por el paciente")}</Chip>
           {step.id === "chiefComplaint" && (
@@ -871,12 +1365,20 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
         </div>
         <div className="mt-2 text-[12.5px] leading-relaxed text-muted">
           {t(
-            "Conversation mode — answer naturally. The format switches with the question type and keeps the same record.",
-            "Modo conversación: responda con naturalidad. El formato cambia según el tipo de pregunta y mantiene el mismo registro."
+            "Conversational text — answer naturally. Voice, form cards and picture steps are supplementary and keep the same record.",
+            "Texto conversacional: responda con naturalidad. La voz, las tarjetas de formulario y las imágenes son complementarias y mantienen el mismo registro."
           )}
         </div>
       </div>
 
+      {compact ? (
+        <div className="border-b border-line bg-soft/35 px-5 py-3 text-[12px] leading-snug text-muted sm:px-6">
+          {t(
+            "The conversation above is this step's record. Answer here to add it to the same session.",
+            "La conversación de arriba es el registro de este paso. Responda aquí para agregarlo a la misma sesión."
+          )}
+        </div>
+      ) : (
       <div
         ref={scrollRef}
         className="scroll-thin max-h-[260px] space-y-3 overflow-y-auto bg-soft/35 px-5 py-4 sm:px-6"
@@ -893,15 +1395,96 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
           <Bubble key={m.id} role={m.role} text={m.text} locale={m.locale} name="A. Rivera" />
         ))}
         <Bubble role="ai" text={step.prompt[locale]} locale={locale} />
+        {isConfirm && (
+          <div className="flex justify-start">
+            <div className="max-w-[86%] rounded-2xl rounded-bl-md border border-line bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink">
+              <div className="label mb-1 flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
+                {isInsurance ? t("Coverage on file", "Cobertura en archivo") : pt(locale, "onFile")}
+              </div>
+              <div className="font-medium">{onFileValue ?? "—"}</div>
+              {isInsurance && session.eligibility?.status === "active" && (
+                <div className="mt-1.5 text-[11.5px] text-muted">
+                  {t("Last eligibility: active · plan on file is not re-checked unless it changed.", "Última elegibilidad: activa · el plan en archivo no se vuelve a verificar salvo que cambie.")}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         {step.helper && (
           <div className="mx-auto max-w-[92%] text-center text-[11.5px] leading-snug text-muted">
             {step.helper[locale]}
           </div>
         )}
       </div>
+      )}
 
       <div className="border-t border-line px-5 py-4 sm:px-6">
-        {isChoice ? (
+        {isConfirm ? (
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              className="btn-primary"
+              data-demo={`action.${step.id}.same`}
+              onClick={() => submitAnswer(session.id, "same")}
+            >
+              <Check className="h-4 w-4" />
+              {isInsurance ? t("Same plan", "Mismo plan") : pt(locale, "stillCorrect")}
+            </button>
+            <button
+              className="btn-secondary"
+              data-demo={`action.${step.id}.change`}
+              onClick={() => submitAnswer(session.id, "change")}
+            >
+              {isInsurance ? t("Change plan", "Cambiar plan") : pt(locale, "change")}
+            </button>
+          </div>
+        ) : isBodyMap ? (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {BODY_REGIONS.map((r) => {
+                const active = selected.includes(r.id);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    data-demo={`option.${step.id}.${r.id}`}
+                    aria-pressed={active}
+                    onClick={() =>
+                      setSelected((prev) =>
+                        prev.includes(r.id) ? prev.filter((x) => x !== r.id) : [...prev, r.id]
+                      )
+                    }
+                    className={cx(
+                      "rounded-full border px-3.5 py-2 text-[13px] font-medium transition-colors",
+                      active
+                        ? "border-brand-600 bg-brand-600 text-white"
+                        : "border-line bg-surface text-ink hover:border-line-strong hover:bg-soft/50"
+                    )}
+                  >
+                    {r.label[locale]}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                className="btn-primary"
+                data-demo={`action.${step.id}.continue`}
+                onClick={() => submitAnswer(session.id, selected)}
+              >
+                {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+              </button>
+              {step.sample && (
+                <SampleButton
+                  sample={step.sample}
+                  locale={locale}
+                  demo={`action.${step.id}.sample`}
+                  onUse={() => setSelected(sampleList)}
+                />
+              )}
+            </div>
+          </>
+        ) : isChoice ? (
           <>
             <div className="flex flex-wrap gap-2">
               {options.map((opt) => {
@@ -910,6 +1493,7 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
                   <button
                     key={opt.value}
                     type="button"
+                    data-demo={`option.${step.id}.${opt.value}`}
                     aria-pressed={active}
                     onClick={() =>
                       setSelected((prev) => {
@@ -930,11 +1514,21 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
               })}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <button className="btn-primary" onClick={submit} disabled={selected.length === 0}>
+              <button
+                className="btn-primary"
+                data-demo={`action.${step.id}.submit`}
+                onClick={submit}
+                disabled={selected.length === 0}
+              >
                 <Send className="h-4 w-4" /> {pt(locale, "send")}
               </button>
               {step.sample && (
-                <SampleButton sample={step.sample} locale={locale} onUse={() => setSelected(sampleList)} />
+                <SampleButton
+                  sample={step.sample}
+                  locale={locale}
+                  demo={`action.${step.id}.sample`}
+                  onUse={() => setSelected(sampleList)}
+                />
               )}
             </div>
           </>
@@ -943,11 +1537,17 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
             <div className="flex items-end gap-2">
               <textarea
                 rows={2}
+                data-demo={`input.${step.id}`}
                 className={cx(
                   "input resize-none text-[15px]",
                   error && "border-rose-400 focus:border-rose-500"
                 )}
-                placeholder={step.placeholder?.[locale] ?? pt(locale, "typeAnswer")}
+                placeholder={
+                  step.placeholder?.[locale] ??
+                  (step.kind === "date"
+                    ? t("YYYY-MM-DD", "AAAA-MM-DD")
+                    : pt(locale, "typeAnswer"))
+                }
                 value={value}
                 onChange={(e) => {
                   setValue(e.target.value);
@@ -960,7 +1560,12 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
                   }
                 }}
               />
-              <button className="btn-primary shrink-0" onClick={submit} aria-label={pt(locale, "send")}>
+              <button
+                className="btn-primary shrink-0"
+                data-demo={`action.${step.id}.submit`}
+                onClick={submit}
+                aria-label={pt(locale, "send")}
+              >
                 <Send className="h-4 w-4" />
                 <span className="hidden sm:inline">{pt(locale, "send")}</span>
               </button>
@@ -976,6 +1581,7 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
                 <SampleButton
                   sample={step.sample}
                   locale={locale}
+                  demo={`action.${step.id}.sample`}
                   onUse={(v) => {
                     setValue(v);
                     setError(null);
@@ -988,6 +1594,1682 @@ function ConversationStep({ session, step }: { session: IntakeSession; step: Flo
             </div>
           </>
         )}
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Conversational voice (TTS + streaming STT simulation)               */
+/* ------------------------------------------------------------------ */
+
+function normalizeSpeech(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function VoiceStep({ session, step, compact = false }: { session: IntakeSession; step: FlowStep; compact?: boolean }) {
+  const submitAnswer = useApp((s) => s.submitAnswer);
+  const locale = session.locale;
+  const t = (en: string, es: string) => (locale === "es" ? es : en);
+  const clip = locale === "en" ? voiceCallClip(step.id) : undefined;
+  const isConfirm = step.kind === "confirm";
+  const isBodyMap = step.kind === "bodymap";
+  const isSingle = step.kind === "single";
+  const isChoice = isSingle || step.kind === "multi" || step.kind === "grid" || isBodyMap;
+  const options: { value: string; label: { en: string; es: string } }[] = isBodyMap
+    ? BODY_REGIONS.map((r) => ({ value: r.id, label: r.label }))
+    : step.options ?? [];
+  const sampleList = step.sample ? step.sample[locale].split(",") : [];
+  const onFileValue = step.onFileKey ? session.onFile?.[step.onFileKey] : undefined;
+  const isInsurance = step.id === "confirmInsurance";
+  const canSpeak = Boolean(clip || step.sample);
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [promptState, setPromptState] = useState<"idle" | "playing">("idle");
+  const [listenState, setListenState] = useState<"idle" | "listening" | "heard">("idle");
+  const [recognized, setRecognized] = useState("");
+  const speechRef = useRef<SpeechHandle | null>(null);
+  const streamRef = useRef<StreamHandle | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      speechRef.current?.cancel();
+      streamRef.current?.cancel();
+    };
+  }, []);
+
+  const resetHeard = () => {
+    streamRef.current?.cancel();
+    setListenState("idle");
+    setRecognized("");
+  };
+
+  const playPrompt = () => {
+    streamRef.current?.cancel();
+    speechRef.current?.cancel();
+    setPromptState("playing");
+    const handle = playSpeech({
+      text: clip?.ai ?? step.prompt[locale],
+      locale,
+      role: "ai",
+      clipKey: clip ? `${step.id}.ai` : undefined,
+    });
+    speechRef.current = handle;
+    void handle.done.then(() => {
+      if (mountedRef.current && speechRef.current === handle) setPromptState("idle");
+    });
+  };
+
+  type AnswerSpec = { spoken: string; recognized: string; submit: string | string[] };
+
+  const fromSample = (): AnswerSpec | null => {
+    if (!step.sample) return null;
+    const raw = step.sample[locale] ?? step.sample.en;
+    const vals = raw
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (vals.length === 0) return null;
+    if (isChoice) {
+      const labels = vals.map((v) => {
+        const opt = options.find((o) => o.value === v);
+        return opt ? opt.label[locale] ?? opt.label.en : v;
+      });
+      const spoken = labels.join(", ");
+      return { spoken, recognized: spoken, submit: isSingle ? [vals[0]] : vals };
+    }
+    return { spoken: raw, recognized: raw, submit: raw };
+  };
+
+  const buildAnswer = (): AnswerSpec | null => {
+    // One-click demo: a voice beat may script the exact reply so the streamed
+    // transcript selects the branch the walkthrough's narration describes.
+    const override = useDemoStore.getState().voiceAnswer;
+    if (override && override.stepId === step.id) {
+      return {
+        spoken: override.spoken,
+        recognized: override.recognized,
+        submit: override.submit,
+      };
+    }
+    const sample = fromSample();
+    if (!clip) return sample;
+    const rec = clip.recognized ?? clip.patient;
+    if (isChoice) {
+      const normRec = normalizeSpeech(rec);
+      const matched: string[] = [];
+      for (const opt of options) {
+        const lab = normalizeSpeech(opt.label[locale] ?? opt.label.en);
+        if (
+          lab &&
+          (normRec === lab ||
+            (lab.length >= 4 && normRec.includes(lab)) ||
+            (normRec.length >= 4 && lab.includes(normRec)))
+        ) {
+          if (!matched.includes(opt.value)) matched.push(opt.value);
+        }
+      }
+      if (matched.length > 0) {
+        return {
+          spoken: clip.patient,
+          recognized: rec,
+          submit: isSingle ? matched.slice(0, 1) : matched,
+        };
+      }
+      if (sample) return { spoken: clip.patient, recognized: rec, submit: sample.submit };
+      return { spoken: clip.patient, recognized: rec, submit: isSingle ? [rec] : [rec] };
+    }
+    return { spoken: clip.patient, recognized: rec, submit: rec };
+  };
+
+  const speak = () => {
+    const spec = buildAnswer();
+    if (!spec) {
+      setError(
+        t(
+          "No spoken answer is available for this question — type your answer below.",
+          "No hay una respuesta hablada para esta pregunta; escriba su respuesta abajo."
+        )
+      );
+      return;
+    }
+    speechRef.current?.cancel();
+    speechRef.current = null;
+    streamRef.current?.cancel();
+    setError(null);
+    setRecognized("");
+    setListenState("listening");
+    const full = spec.recognized;
+    streamRef.current = streamSpeech({
+      spoken: spec.spoken,
+      recognized: full,
+      locale,
+      role: "patient",
+      clipKey: clip ? `${step.id}.patient` : undefined,
+      onChar: (n) => {
+        if (!mountedRef.current) return;
+        setRecognized(full.slice(0, n));
+      },
+      onDone: () => {
+        if (!mountedRef.current) return;
+        setRecognized(full);
+        setListenState("heard");
+        if (isChoice) {
+          setSelected(Array.isArray(spec.submit) ? spec.submit : [spec.submit]);
+        } else {
+          setValue(String(spec.submit));
+        }
+      },
+    });
+  };
+
+  const submit = () => {
+    if (isChoice) {
+      if (selected.length === 0) return;
+      submitAnswer(session.id, isSingle ? selected[0] : selected);
+      return;
+    }
+    const raw = value.trim();
+    const err = step.validate ? step.validate(raw, locale) : raw ? null : pt(locale, "fieldRequired");
+    if (err) {
+      setError(err);
+      return;
+    }
+    setError(null);
+    submitAnswer(session.id, raw);
+  };
+
+  const toggleOption = (v: string) => {
+    resetHeard();
+    setError(null);
+    if (isSingle) {
+      setSelected((prev) => (prev.includes(v) ? [] : [v]));
+    } else {
+      setSelected((prev) => toggleMulti(prev, v));
+    }
+  };
+
+  const applySample = () => {
+    resetHeard();
+    setError(null);
+    if (isChoice) {
+      setSelected(sampleList);
+    } else {
+      setValue(sampleList.join(","));
+    }
+  };
+
+  const headerChips = (
+    <div className="flex flex-wrap items-center gap-2">
+      <TrackChip track={step.track} />
+      <Chip className="bg-teal-50 text-teal-800 ring-teal-200">
+        <PhoneCall className="h-3 w-3" /> {MODALITY_LABEL.voice[locale]}
+      </Chip>
+      {step.fieldKey && step.kind !== "confirm" && (
+        <Chip className="bg-white text-muted ring-line">
+          V0 · {t("patient-reported", "reportado por el paciente")}
+        </Chip>
+      )}
+      {session.voiceOnly && (
+        <Chip className="bg-brand-600 text-white ring-brand-600">
+          {t("Voice-only channel · 10 : 0 : 0 : 0", "Canal solo voz · 10 : 0 : 0 : 0")}
+        </Chip>
+      )}
+    </div>
+  );
+
+  const promptBubble = (
+    <div className="flex items-start gap-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
+        <Bot className="h-4 w-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
+          {t("IntakeMe voice agent", "Agente de voz de IntakeMe")}
+          {promptState === "playing" && (
+            <span className="inline-flex items-center gap-1 text-brand-700">
+              <AudioLines className="h-3 w-3 animate-pulse" /> {t("speaking", "hablando")}
+            </span>
+          )}
+        </div>
+        <div className="rounded-2xl rounded-tl-md border border-line bg-white px-4 py-3 text-[14px] leading-relaxed text-ink">
+          {step.prompt[locale]}
+        </div>
+        {step.helper && (
+          <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{step.helper[locale]}</p>
+        )}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            data-demo={`action.${step.id}.playPrompt`}
+            onClick={playPrompt}
+          >
+            <Volume2 className="h-3.5 w-3.5" />{" "}
+            {promptState === "playing"
+              ? t("Playing prompt…", "Reproduciendo pregunta…")
+              : t("Hear the question", "Escuchar la pregunta")}
+          </button>
+          {promptState === "playing" && (
+            <span className="flex items-center gap-0.5" aria-hidden="true">
+              {[8, 15, 10, 18, 12, 16, 9].map((h, i) => (
+                <span
+                  key={i}
+                  className="w-1 animate-pulse rounded-full bg-brand-500"
+                  style={{ height: `${h}px`, animationDelay: `${i * 90}ms` }}
+                />
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (isConfirm) {
+    return (
+      <Card>
+        <div className="mb-4">{headerChips}</div>
+        <h2 className="mb-3 text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
+          {step.prompt[locale]}
+        </h2>
+        {promptBubble}
+        <div className="mt-4 rounded-xl border border-line bg-soft/50 p-4">
+          <div className="label mb-1.5 flex items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
+            {isInsurance ? t("Coverage on file", "Cobertura en archivo") : pt(locale, "onFile")}
+          </div>
+          <div className="text-[15px] font-medium leading-snug text-ink">{onFileValue ?? "—"}</div>
+          {isInsurance && session.eligibility?.status === "active" && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+              <Chip className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+                Last eligibility: active
+              </Chip>
+              <span>
+                {t(
+                  "Plan on file is not re-checked unless it changed.",
+                  "El plan en archivo no se vuelve a verificar salvo que haya cambiado."
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          <button
+            className="btn-primary"
+            data-demo={`action.${step.id}.same`}
+            onClick={() => submitAnswer(session.id, "same")}
+          >
+            <Check className="h-4 w-4" />
+            {isInsurance ? t("Same plan", "Mismo plan") : pt(locale, "stillCorrect")}
+          </button>
+          <button
+            className="btn-secondary"
+            data-demo={`action.${step.id}.change`}
+            onClick={() => submitAnswer(session.id, "change")}
+          >
+            {isInsurance ? t("Change plan", "Cambiar plan") : pt(locale, "change")}
+          </button>
+        </div>
+      </Card>
+    );
+  }
+
+  if (compact) {
+    // Conversation reply: a patient-side bubble that streams as they speak,
+    // with the mic inline. No separate control card.
+    return (
+      <div className="space-y-2" data-demo={`voice.reply.${step.id}`}>
+        <div className="flex justify-start">
+          <div className="max-w-[88%]">
+            <div
+              data-demo={`voice.${step.id}.prompt`}
+              className="rounded-2xl rounded-bl-md border border-line bg-white px-3.5 py-2.5 text-[13.5px] leading-relaxed text-ink"
+            >
+              {step.prompt[locale]}
+              {step.helper && (
+                <div className="mt-1 text-[12px] leading-snug text-muted">{step.helper[locale]}</div>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <div className="max-w-[88%]">
+            <div
+              data-demo={`voice.${step.id}.transcript`}
+              className={cx(
+                "rounded-2xl rounded-br-md px-3.5 py-2.5 text-[13.5px] leading-relaxed",
+                recognized
+                  ? "bg-brand-600 text-white"
+                  : "border border-dashed border-line bg-white text-muted"
+              )}
+            >
+              {recognized ? (
+                <>
+                  {recognized}
+                  {listenState === "listening" && (
+                    <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-white" />
+                  )}
+                </>
+              ) : (
+                <span className="text-[12.5px]">
+                  {t(
+                    "Press the mic and say your answer.",
+                    "Presione el micrófono y diga su respuesta."
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            data-demo={`action.${step.id}.speak`}
+            onClick={speak}
+            disabled={!canSpeak || listenState === "listening"}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-1.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Mic className="h-3.5 w-3.5" />{" "}
+            {listenState === "listening"
+              ? t("Listening…", "Escuchando…")
+              : listenState === "heard"
+                ? t("Speak again", "Hablar otra vez")
+                : t("Answer by voice", "Responder por voz")}
+          </button>
+          <button
+            type="button"
+            data-demo={`action.${step.id}.submit`}
+            onClick={submit}
+            disabled={isChoice ? selected.length === 0 : !value.trim()}
+            className="btn-primary btn-sm"
+          >
+            {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+        {isChoice && (
+          <div className="flex flex-wrap justify-end gap-2">
+            {options.map((opt) => {
+              const active = selected.includes(opt.value);
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-demo={`option.${step.id}.${opt.value}`}
+                  aria-pressed={active}
+                  onClick={() => toggleOption(opt.value)}
+                  className={cx(
+                    "rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors",
+                    active
+                      ? "border-brand-600 bg-brand-600 text-white"
+                      : "border-line bg-white text-ink hover:border-line-strong"
+                  )}
+                >
+                  {opt.label[locale]}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {error && <div className="text-right text-[12px] font-medium text-rose-700">{error}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <Card>
+      <div className="mb-4">{headerChips}</div>
+
+      <div className="rounded-2xl border border-teal-200/80 bg-gradient-to-b from-teal-50/70 to-surface p-4 sm:p-5">
+        {compact ? (
+          <p className="mb-1 text-[12px] leading-snug text-muted">
+            {t(
+              "Answer this step by voice. It goes into the same record as the conversation above.",
+              "Responda este paso por voz. Va al mismo registro que la conversación de arriba."
+            )}
+          </p>
+        ) : (
+          promptBubble
+        )}
+
+        <div className="mt-4 border-t border-teal-200/70 pt-4">
+          <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
+            <Mic className="h-3.5 w-3.5 text-brand-600" />
+            {t("Your answer · speech to text", "Su respuesta · voz a texto")}
+            {listenState === "listening" && (
+              <span className="inline-flex items-center gap-1 text-rose-600">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />
+                {t("listening · transcribing live", "escuchando · transcribiendo en vivo")}
+              </span>
+            )}
+            {listenState === "heard" && (
+              <span className="inline-flex items-center gap-1 text-emerald-700">
+                <CheckCircle2 className="h-3 w-3" /> {t("transcribed", "transcrito")}
+              </span>
+            )}
+          </div>
+          <div
+            data-demo={`voice.${step.id}.transcript`}
+            className={cx(
+              "min-h-[54px] rounded-2xl rounded-tl-md border bg-white px-4 py-3 text-[14px] leading-relaxed",
+              listenState === "listening"
+                ? "border-brand-400 ring-2 ring-brand-500/10"
+                : "border-line",
+              listenState === "idle" && !recognized ? "text-muted" : "text-ink"
+            )}
+          >
+            {recognized ? (
+              <>
+                {recognized}
+                {listenState === "listening" && (
+                  <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-brand-600" />
+                )}
+              </>
+            ) : (
+              <span className="text-[13px] text-muted">
+                {t(
+                  "Press “Answer by voice” and your words appear here as they are recognized.",
+                  "Presione «Responder por voz» y sus palabras aparecerán aquí a medida que se reconozcan."
+                )}
+              </span>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              data-demo={`action.${step.id}.speak`}
+              onClick={speak}
+              disabled={!canSpeak || listenState === "listening"}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Mic className="h-4 w-4" />{" "}
+              {listenState === "listening"
+                ? t("Listening…", "Escuchando…")
+                : listenState === "heard"
+                  ? t("Answer by voice again", "Responder por voz otra vez")
+                  : t("Answer by voice", "Responder por voz")}
+            </button>
+            {listenState === "listening" && (
+              <span className="flex items-center gap-0.5" aria-hidden="true">
+                {[6, 14, 9, 18, 11, 16, 8, 13].map((h, i) => (
+                  <span
+                    key={i}
+                    className="w-1 animate-pulse rounded-full bg-rose-400"
+                    style={{ height: `${h}px`, animationDelay: `${i * 80}ms` }}
+                  />
+                ))}
+              </span>
+            )}
+            {!canSpeak && (
+              <span className="text-[11.5px] text-faint">
+                {t("Type your answer below.", "Escriba su respuesta abajo.")}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        {isChoice ? (
+          <>
+            <div className="label mb-2">
+              {t("Or tap to answer", "O toque para responder")}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {options.map((opt) => {
+                const active = selected.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    data-demo={`option.${step.id}.${opt.value}`}
+                    aria-pressed={active}
+                    onClick={() => toggleOption(opt.value)}
+                    className={cx(
+                      "rounded-full border px-3.5 py-2 text-[13px] font-medium transition-colors",
+                      active
+                        ? "border-brand-600 bg-brand-600 text-white"
+                        : "border-line bg-surface text-ink hover:border-line-strong hover:bg-soft/50"
+                    )}
+                  >
+                    {opt.label[locale]}
+                  </button>
+                );
+              })}
+            </div>
+            {selected.length === 0 && (
+              <p className="mt-2 text-[11.5px] text-faint">
+                {isSingle ? pt(locale, "selectOne") : pt(locale, "selectAtLeastOne")}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                className="btn-primary"
+                data-demo={`action.${step.id}.submit`}
+                onClick={submit}
+                disabled={selected.length === 0}
+              >
+                {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+              </button>
+              {step.sample && (
+                <SampleButton
+                  sample={step.sample}
+                  locale={locale}
+                  demo={`action.${step.id}.sample`}
+                  onUse={applySample}
+                />
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="label mb-2">
+              {t("Or type your answer", "O escriba su respuesta")}
+            </div>
+            <textarea
+              rows={2}
+              data-demo={`input.${step.id}`}
+              className={cx(
+                "input resize-none text-[14.5px]",
+                error && "border-rose-400 focus:border-rose-500"
+              )}
+              placeholder={
+                step.placeholder?.[locale] ??
+                (step.kind === "date"
+                  ? t("YYYY-MM-DD", "AAAA-MM-DD")
+                  : pt(locale, "typeAnswer"))
+              }
+              value={value}
+              onChange={(e) => {
+                resetHeard();
+                setValue(e.target.value);
+                setError(null);
+              }}
+            />
+            {error && (
+              <div className="mt-2.5 flex items-start gap-2 text-[13px] font-medium text-rose-700">
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                className="btn-primary"
+                data-demo={`action.${step.id}.submit`}
+                onClick={submit}
+              >
+                {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+              </button>
+              {step.sample && (
+                <SampleButton
+                  sample={step.sample}
+                  locale={locale}
+                  demo={`action.${step.id}.sample`}
+                  onUse={applySample}
+                />
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Picture step (card / medication photo)                              */
+/* ------------------------------------------------------------------ */
+
+/* ------------------------------------------------------------------ */
+/* Insurance card photo capture + processing (media picture step)     */
+/* ------------------------------------------------------------------ */
+
+const CARD_GROUP_BY_PAYER: Record<string, string> = {
+  aetna: "GRP-004821",
+  bcbs: "GRP-009214",
+  uhc: "GRP-007730",
+  medicaid: "GRP-003409",
+};
+
+const CARD_SCAN_STAGES: { en: string; es: string }[] = [
+  { en: "Checking image quality…", es: "Revisando la calidad de la imagen…" },
+  { en: "Finding card edges…", es: "Detectando los bordes de la tarjeta…" },
+  { en: "Reading text (OCR)…", es: "Leyendo texto (OCR)…" },
+  { en: "Extracting and matching fields…", es: "Extrayendo y comparando campos…" },
+];
+
+function SampleCardArt({
+  side,
+  payerLabel,
+  plan,
+  memberId,
+  patientName,
+  groupNumber,
+  locale,
+}: {
+  side: CardSide;
+  payerLabel: string;
+  plan: string;
+  memberId: string;
+  patientName: string;
+  groupNumber: string;
+  locale: Locale;
+}) {
+  const t = (en: string, es: string) => (locale === "es" ? es : en);
+  if (side === "front") {
+    return (
+      <div className="relative w-full overflow-hidden rounded-xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-sky-600 p-3 text-left text-white shadow-sm">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[8px] font-bold uppercase tracking-[0.14em] text-white/65">
+              {t("Insurance card · front", "Tarjeta de seguro · frente")}
+            </div>
+            <div className="mt-0.5 truncate text-[13px] font-bold leading-tight">{payerLabel}</div>
+            <div className="truncate text-[10px] text-white/80">{plan}</div>
+          </div>
+          <ShieldCheck className="h-5 w-5 shrink-0 text-white/80" />
+        </div>
+        <div className="mt-3">
+          <div className="text-[8.5px] font-semibold uppercase tracking-wide text-white/60">
+            {t("Member ID", "Member ID")}
+          </div>
+          <div className="font-mono text-[15px] font-bold tracking-wide">{memberId}</div>
+        </div>
+        <div className="mt-1.5 flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[8px] uppercase tracking-wide text-white/60">
+              {t("Member", "Miembro")}
+            </div>
+            <div className="truncate text-[11px] font-semibold">{patientName}</div>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[8px] uppercase tracking-wide text-white/60">
+              {t("Group", "Grupo")}
+            </div>
+            <div className="font-mono text-[10px]">{groupNumber}</div>
+          </div>
+        </div>
+        <span className="absolute right-2 top-2 rounded bg-white/15 px-1.5 py-0.5 text-[7.5px] font-bold uppercase tracking-wide text-white/85">
+          {t("Sample", "Ejemplo")}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="w-full overflow-hidden rounded-xl border border-indigo-200 bg-white text-left shadow-sm">
+      <div className="h-3 bg-slate-800" />
+      <div className="space-y-1.5 p-3 text-[10px] leading-snug text-slate-600">
+        <div>
+          <span className="font-semibold text-slate-800">{t("Claims", "Reclamaciones")}</span> · P.O. Box
+          14020, Lexington, KY 40512
+        </div>
+        <div>
+          <span className="font-semibold text-slate-800">
+            {t("Member services", "Servicio al miembro")}
+          </span>{" "}
+          · 1-800-872-3862
+        </div>
+        <div>
+          <span className="font-semibold text-slate-800">{t("Pharmacy", "Farmacia")}</span> · Rx BIN
+          610014 · PCN AETRX
+        </div>
+        <div>
+          <span className="font-semibold text-slate-800">
+            {t("Prior authorization", "Autorización previa")}
+          </span>{" "}
+          · 1-800-624-0756
+        </div>
+        <div className="text-[8.5px] text-slate-400">
+          {t("Sample card · fictional data", "Tarjeta de ejemplo · datos ficticios")}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InsuranceCardStep({ session, step }: { session: IntakeSession; step: FlowStep }) {
+  const submitAnswer = useApp((s) => s.submitAnswer);
+  const captureInsuranceCard = useApp((s) => s.captureInsuranceCard);
+  const locale = session.locale;
+  const t = (en: string, es: string) => (locale === "es" ? es : en);
+  const payerId = String(session.answers.payer?.value ?? "aetna");
+  const payer = payerDef(payerId);
+  const payerLabel = payer.label[locale] ?? payer.label.en;
+  const groupNumber = CARD_GROUP_BY_PAYER[payer.id] ?? "GRP-004821";
+  const media = session.insuranceCard;
+  const [value, setValue] = useState(media?.memberId ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState<{ front: boolean; back: boolean }>({
+    front: false,
+    back: false,
+  });
+  const [scanStage, setScanStage] = useState<{ front: number; back: number }>({
+    front: 0,
+    back: 0,
+  });
+  const [previews, setPreviews] = useState<{ front?: string; back?: string }>({});
+  const [scanMeta, setScanMeta] = useState<{
+    front?: { fileName: string; source: "upload" | "sample" };
+    back?: { fileName: string; source: "upload" | "sample" };
+  }>({});
+  const frontInputRef = useRef<HTMLInputElement>(null);
+  const backInputRef = useRef<HTMLInputElement>(null);
+  const timersRef = useRef<number[]>([]);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
+  const fieldsFor = (side: CardSide): CardField[] => {
+    if (side === "front") {
+      return [
+        {
+          key: "payer",
+          label: { en: "Payer", es: "Pagador" },
+          value: payerLabel,
+          confidence: 99,
+        },
+        {
+          key: "plan",
+          label: { en: "Plan", es: "Plan" },
+          value: payer.plan,
+          confidence: 97,
+        },
+        {
+          key: "memberId",
+          label: { en: "Member ID", es: "Member ID" },
+          value: payer.activeMemberId,
+          confidence: 98,
+        },
+        {
+          key: "memberName",
+          label: { en: "Member name", es: "Nombre del miembro" },
+          value: session.patientName,
+          confidence: 96,
+        },
+        {
+          key: "groupNumber",
+          label: { en: "Group number", es: "Número de grupo" },
+          value: groupNumber,
+          confidence: 95,
+        },
+        {
+          key: "effectiveDate",
+          label: { en: "Effective date", es: "Fecha de vigencia" },
+          value: "01/01/2026",
+          confidence: 94,
+        },
+      ];
+    }
+    return [
+      {
+        key: "claimsAddress",
+        label: { en: "Claims mailing address", es: "Dirección para reclamaciones" },
+        value: `${payerLabel} Claims · P.O. Box 14020 · Lexington, KY 40512`,
+        confidence: 95,
+      },
+      {
+        key: "memberServices",
+        label: { en: "Member services", es: "Servicio al miembro" },
+        value: "1-800-872-3862",
+        confidence: 98,
+      },
+      {
+        key: "rxBin",
+        label: { en: "Pharmacy routing", es: "Enrutamiento de farmacia" },
+        value: "Rx BIN 610014 · PCN AETRX",
+        confidence: 94,
+      },
+      {
+        key: "network",
+        label: { en: "Network", es: "Red" },
+        value: "Open Choice PPO",
+        confidence: 96,
+      },
+      {
+        key: "priorAuth",
+        label: { en: "Prior authorization", es: "Autorización previa" },
+        value: "1-800-624-0756",
+        confidence: 93,
+      },
+    ];
+  };
+
+  const processSide = (
+    side: CardSide,
+    source: "upload" | "sample",
+    fileName: string,
+    file?: File
+  ) => {
+    if (file) {
+      if (!file.type.startsWith("image/")) {
+        setUploadError(
+          t(
+            "Please choose an image file (JPG or PNG).",
+            "Elija un archivo de imagen (JPG o PNG)."
+          )
+        );
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      setPreviews((prev) => {
+        if (prev[side]) URL.revokeObjectURL(prev[side]!);
+        return { ...prev, [side]: url };
+      });
+    }
+    setUploadError(null);
+    setError(null);
+    setScanMeta((prev) => ({ ...prev, [side]: { fileName, source } }));
+    setScanning((prev) => ({ ...prev, [side]: true }));
+    setScanStage((prev) => ({ ...prev, [side]: 0 }));
+    const setStage = (stage: number) => {
+      if (!mountedRef.current) return;
+      setScanStage((prev) => ({ ...prev, [side]: stage }));
+    };
+    const finish = () => {
+      if (!mountedRef.current) return;
+      const fields = fieldsFor(side);
+      setScanning((prev) => ({ ...prev, [side]: false }));
+      if (side === "front") {
+        const id = fields.find((f) => f.key === "memberId")?.value ?? "";
+        if (id) setValue(id);
+      }
+      captureInsuranceCard(session.id, side, { fileName, source, fields });
+    };
+    timersRef.current.push(
+      window.setTimeout(() => setStage(1), 280),
+      window.setTimeout(() => setStage(2), 560),
+      window.setTimeout(() => setStage(3), 820),
+      window.setTimeout(finish, 1100)
+    );
+  };
+
+  const onFilePicked = (side: CardSide, file: File | undefined) => {
+    if (!file) return;
+    processSide(side, "upload", file.name, file);
+  };
+
+  const onSample = (side: CardSide) => {
+    processSide(
+      side,
+      "sample",
+      side === "front" ? "sample-card-front.jpg" : "sample-card-back.jpg"
+    );
+  };
+
+  const submit = () => {
+    const raw = value.trim();
+    const err = step.validate ? step.validate(raw, locale) : raw ? null : pt(locale, "fieldRequired");
+    if (err) {
+      setError(err);
+      return;
+    }
+    setError(null);
+    submitAnswer(session.id, raw);
+  };
+
+  const capturedFields: Array<CardField & { side: CardSide }> = [];
+  (["front", "back"] as CardSide[]).forEach((side) => {
+    const cap = media?.[side];
+    if (!cap) return;
+    cap.fields.forEach((f) => capturedFields.push({ ...f, side }));
+  });
+  const frontCap = media?.front;
+  const backCap = media?.back;
+  const checks = media?.checks ?? [];
+  const fieldsCount = capturedFields.length;
+
+  const capturePanel = (side: CardSide) => {
+    const cap = media?.[side];
+    const isScanning = scanning[side];
+    const stage = scanStage[side];
+    const title = side === "front" ? t("Front of card", "Frente de la tarjeta") : t("Back of card", "Reverso de la tarjeta");
+    const requirement =
+      side === "front"
+        ? t("Required · member ID", "Requerido · member ID")
+        : t("Optional · claims & pharmacy", "Opcional · reclamaciones y farmacia");
+    const inputRef = side === "front" ? frontInputRef : backInputRef;
+    return (
+      <div
+        data-demo={`card.memberId.${side}`}
+        className={cx(
+          "flex flex-col rounded-2xl border p-3.5 transition-colors",
+          isScanning
+            ? "border-indigo-300 bg-indigo-50/60"
+            : side === "front" && !cap
+              ? "border-indigo-300 bg-indigo-50/30"
+              : "border-line bg-soft/25"
+        )}
+      >
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <CreditCard className="h-3.5 w-3.5 text-indigo-500" />
+            <span className="text-[12.5px] font-semibold text-ink">{title}</span>
+          </div>
+          {cap ? (
+            <Chip className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+              <CheckCircle2 className="h-3 w-3" /> {t("processed", "procesada")}
+            </Chip>
+          ) : isScanning ? (
+            <Chip className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+              <Loader2 className="h-3 w-3 animate-spin" /> {t("reading", "leyendo")}
+            </Chip>
+          ) : (
+            <span className="text-[10.5px] font-medium text-faint">{requirement}</span>
+          )}
+        </div>
+
+        {isScanning ? (
+          <div className="flex flex-1 flex-col gap-2.5">
+            <div
+              data-demo={`card.memberId.${side}.scanning`}
+              className="relative h-32 overflow-hidden rounded-xl border border-indigo-200 bg-indigo-50/40"
+            >
+              {previews[side] ? (
+                <img
+                  src={previews[side]}
+                  alt={t("Uploaded insurance card", "Tarjeta de seguro subida")}
+                  className="h-full w-full object-cover opacity-85"
+                />
+              ) : (
+                <div className="flex h-full items-center justify-center p-2">
+                  <SampleCardArt
+                    side={side}
+                    payerLabel={payerLabel}
+                    plan={payer.plan}
+                    memberId={payer.activeMemberId}
+                    patientName={session.patientName.toUpperCase()}
+                    groupNumber={groupNumber}
+                    locale={locale}
+                  />
+                </div>
+              )}
+              <div className="pointer-events-none absolute inset-0 bg-indigo-600/10" />
+              <div className="card-scan-beam pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-transparent via-indigo-400/40 to-transparent">
+                <div className="absolute inset-x-0 bottom-0 h-0.5 bg-indigo-500 shadow-[0_0_10px_2px_rgba(99,102,241,0.65)]" />
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
+              <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+              {CARD_SCAN_STAGES[stage][locale]}
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100">
+              <div
+                className="h-full rounded-full bg-indigo-500 transition-all duration-300"
+                style={{ width: `${((stage + 1) / CARD_SCAN_STAGES.length) * 100}%` }}
+              />
+            </div>
+            <div className="text-[10.5px] text-muted">
+              {scanMeta[side]
+                ? scanMeta[side].source === "sample"
+                  ? t("Sample photo · ", "Foto de ejemplo · ") + scanMeta[side].fileName
+                  : scanMeta[side].fileName
+                : cap?.fileName ?? ""}
+            </div>
+          </div>
+        ) : cap ? (
+          <div className="flex flex-1 flex-col gap-2">
+            <div className="overflow-hidden rounded-xl">
+              {previews[side] ? (
+                <img
+                  src={previews[side]}
+                  alt={t("Uploaded insurance card", "Tarjeta de seguro subida")}
+                  className="h-32 w-full rounded-xl border border-line object-cover"
+                />
+              ) : cap.source === "upload" ? (
+                <div className="flex h-32 flex-col items-center justify-center gap-1 rounded-xl border border-line bg-surface text-muted">
+                  <ImagePlus className="h-6 w-6 text-indigo-400" />
+                  <span className="max-w-[90%] truncate text-[10.5px]">{cap.fileName}</span>
+                </div>
+              ) : (
+                <SampleCardArt
+                  side={side}
+                  payerLabel={payerLabel}
+                  plan={payer.plan}
+                  memberId={payer.activeMemberId}
+                  patientName={session.patientName.toUpperCase()}
+                  groupNumber={groupNumber}
+                  locale={locale}
+                />
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10.5px] text-muted">
+              <span className="min-w-0 truncate">
+                {cap.source === "sample"
+                  ? t("Sample photo", "Foto de ejemplo")
+                  : cap.fileName}
+              </span>
+              <span className="shrink-0 font-medium text-emerald-700">
+                {cap.fields.length} {t("fields", "campos")}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload className="h-3 w-3" /> {t("Replace photo", "Cambiar foto")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={() => onSample(side)}
+              >
+                <RefreshCw className="h-3 w-3" /> {t("Use sample again", "Usar ejemplo otra vez")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-200 bg-surface/70 px-3 py-4 text-center"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              onFilePicked(side, e.dataTransfer.files?.[0]);
+            }}
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-indigo-500">
+              {side === "front" ? (
+                <CreditCard className="h-4.5 w-4.5" />
+              ) : (
+                <ImagePlus className="h-4.5 w-4.5" />
+              )}
+            </div>
+            <div className="text-[11.5px] leading-snug text-muted">
+              {side === "front"
+                ? t(
+                    "Upload a photo of the front. We read the payer, plan and member ID.",
+                    "Suba una foto del frente. Leemos el pagador, el plan y el member ID."
+                  )
+                : t(
+                    "Add the back for claims address, member services and pharmacy routing.",
+                    "Agregue el reverso para dirección de reclamaciones, servicio al miembro y farmacia."
+                  )}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => inputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" /> {t("Upload photo", "Subir foto")}
+              </button>
+              <button
+                type="button"
+                data-demo={
+                  side === "front" ? "action.memberId.photo" : "action.memberId.sampleBack"
+                }
+                className="btn-ghost btn-sm border border-dashed border-brand-300 bg-brand-50/60 text-brand-700 hover:bg-brand-50"
+                onClick={() => onSample(side)}
+              >
+                <Camera className="h-3.5 w-3.5" />{" "}
+                {side === "front"
+                  ? t("Use sample front photo", "Usar foto de ejemplo del frente")
+                  : t("Use sample back photo", "Usar foto de ejemplo del reverso")}
+              </button>
+            </div>
+            <div className="text-[10px] text-faint">
+              {t("JPG or PNG · read on this device only", "JPG o PNG · se lee solo en este dispositivo")}
+            </div>
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              data-demo={
+                side === "front" ? "action.memberId.uploadFront" : "action.memberId.uploadBack"
+              }
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                onFilePicked(side, file);
+              }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <TrackChip track={step.track} />
+        <Chip className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+          <Camera className="h-3 w-3" /> {MODALITY_LABEL.picture[locale]}
+        </Chip>
+        <Chip className="bg-white text-muted ring-line">
+          V0 · {t("patient-reported", "reportado por el paciente")}
+        </Chip>
+        <Chip className="bg-white text-muted ring-line">
+          <ImagePlus className="h-3 w-3" /> {t("media capture · 2 sides", "captura de medios · 2 lados")}
+        </Chip>
+      </div>
+      <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
+        {t("Upload photos of your insurance card", "Suba fotos de su tarjeta de seguro")}
+      </h2>
+      <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
+        {t(
+          "Front and back photos are read inside this session: text is extracted into fields, matched against your answers, and the member ID is ready to confirm below. The photos stay attached to the session as media evidence.",
+          "Las fotos del frente y del reverso se leen dentro de esta sesión: el texto se extrae en campos, se compara con sus respuestas y el member ID queda listo para confirmar abajo. Las fotos quedan adjuntas a la sesión como evidencia multimedia."
+        )}
+      </p>
+      <p className="mt-1.5 max-w-2xl text-[11.5px] leading-relaxed text-faint">
+        {t(
+          "Prototype: uploads are processed locally, OCR is simulated with fictional card values, and nothing leaves this browser tab.",
+          "Prototipo: las fotos se procesan localmente, el OCR es simulado con valores ficticios de tarjeta y nada sale de esta pestaña."
+        )}
+      </p>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {capturePanel("front")}
+        {capturePanel("back")}
+      </div>
+      {uploadError && (
+        <div className="mt-2.5 flex items-start gap-2 text-[12.5px] font-medium text-rose-700">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{uploadError}</span>
+        </div>
+      )}
+
+      {frontCap && (
+        <div
+          data-demo="card.memberId.fields"
+          className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/30 p-4"
+        >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="label flex items-center gap-1.5">
+              <ScanLine className="h-3.5 w-3.5 text-indigo-600" />
+              {t("Extracted from your card photos", "Extraído de las fotos de su tarjeta")}
+            </div>
+            <span className="text-[11px] text-muted">
+              {fieldsCount} {t("fields", "campos")} · {t("confidence", "confianza")} 93–99%
+            </span>
+          </div>
+          <div className="overflow-hidden rounded-xl border border-line bg-surface">
+            <div className="hidden grid-cols-[92px_minmax(0,1fr)_84px] gap-2 border-b border-line bg-soft/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-faint sm:grid">
+              <span>{t("Side", "Lado")}</span>
+              <span>{t("Field / value", "Campo / valor")}</span>
+              <span className="text-right">{t("Confidence", "Confianza")}</span>
+            </div>
+            <div className="divide-y divide-line">
+              {capturedFields.map((f) => (
+                <div
+                  key={`${f.side}-${f.key}`}
+                  className="grid gap-1 px-3 py-2 sm:grid-cols-[92px_minmax(0,1fr)_84px] sm:items-center sm:gap-2"
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-600">
+                    {f.side === "front" ? t("Front", "Frente") : t("Back", "Reverso")}
+                  </span>
+                  <div className="min-w-0">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-faint">
+                      {f.label[locale] ?? f.label.en}
+                    </span>
+                    <div
+                      className={cx(
+                        "break-words text-[12.5px] leading-snug text-ink",
+                        f.key === "memberId" && "font-mono font-semibold"
+                      )}
+                    >
+                      {f.value}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 sm:justify-end">
+                    <span className="h-1.5 w-10 overflow-hidden rounded-full bg-soft">
+                      <span
+                        className="block h-full rounded-full bg-emerald-500"
+                        style={{ width: `${f.confidence}%` }}
+                      />
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-emerald-700">
+                      {f.confidence}%
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            data-demo="card.memberId.crosscheck"
+            className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2.5"
+          >
+            <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-emerald-900">
+              <BadgeCheck className="h-4 w-4" /> {t("Cross-check", "Verificación cruzada")}
+            </span>
+            {checks.map((c) => (
+              <Chip
+                key={c.label}
+                className={
+                  c.ok
+                    ? "bg-white text-emerald-800 ring-emerald-200"
+                    : "bg-rose-50 text-rose-700 ring-rose-200"
+                }
+              >
+                {c.ok ? <Check className="h-3 w-3" /> : <CircleAlert className="h-3 w-3" />}{" "}
+                {c.label}
+              </Chip>
+            ))}
+            <span className="text-[11px] text-emerald-800/80">
+              {frontCap && backCap
+                ? t("front + back attached to session", "frente + reverso adjuntos a la sesión")
+                : t("front attached · add the back photo for routing fields", "frente adjunto · agregue el reverso para campos de enrutamiento")}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-4 border-t border-line pt-4">
+        <div className="label mb-1.5">
+          {t("Confirm your member ID", "Confirme su member ID")}
+        </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start">
+          <div className="min-w-0 flex-1">
+            <input
+              type="text"
+              data-demo="input.memberId"
+              className={cx(
+                "input font-mono text-[15px]",
+                error && "border-rose-400 focus:border-rose-500"
+              )}
+              placeholder={step.placeholder?.[locale]}
+              value={value}
+              autoComplete="off"
+              onChange={(e) => {
+                setValue(e.target.value);
+                setError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+            />
+            <p className="mt-1 text-[11px] text-faint">
+              {frontCap
+                ? t(
+                    "Pre-filled from the front photo — edit it if the card was read incorrectly.",
+                    "Prellenado desde la foto del frente; edítelo si la tarjeta se leyó mal."
+                  )
+                : t(
+                    "Type it manually, or capture the front photo above to fill it automatically.",
+                    "Escríbalo manualmente o capture la foto del frente arriba para llenarlo automáticamente."
+                  )}
+            </p>
+            {error && (
+              <div className="mt-2 flex items-start gap-2 text-[13px] font-medium text-rose-700">
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="btn-primary"
+              data-demo="action.memberId.submit"
+              onClick={submit}
+            >
+              {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+            </button>
+            {step.sample && (
+              <SampleButton
+                sample={step.sample}
+                locale={locale}
+                demo="action.memberId.sample"
+                onUse={(v) => {
+                  setValue(v);
+                  setError(null);
+                }}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function PictureStep({ session, step }: { session: IntakeSession; step: FlowStep }) {
+  if (step.id === "memberId") return <InsuranceCardStep session={session} step={step} />;
+  const submitAnswer = useApp((s) => s.submitAnswer);
+  const locale = session.locale;
+  const t = (en: string, es: string) => (locale === "es" ? es : en);
+  const isConfirm = step.kind === "confirm";
+  const isChoice = step.kind === "single" || step.kind === "multi" || step.kind === "grid";
+  const isSingle = step.kind === "single";
+  const options = step.options ?? [];
+  const sampleList = step.sample ? step.sample[locale].split(",") : [];
+  const onFileValue = step.onFileKey ? session.onFile?.[step.onFileKey] : undefined;
+  const isInsurance = step.id === "confirmInsurance" || step.id === "memberId";
+  const isMeds = step.kind === "grid";
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [scanState, setScanState] = useState<"idle" | "scanning" | "read">("idle");
+
+  const runScan = () => {
+    if (!step.sample) return;
+    setScanState("scanning");
+    window.setTimeout(() => {
+      setScanState("read");
+      setError(null);
+      if (isChoice) setSelected(sampleList);
+      else setValue(sampleList.join(","));
+    }, 850);
+  };
+
+  const applySample = () => {
+    setScanState("read");
+    setError(null);
+    if (isChoice) setSelected(sampleList);
+    else setValue(sampleList.join(","));
+  };
+
+  const submit = () => {
+    if (isChoice) {
+      if (selected.length === 0) return;
+      submitAnswer(session.id, isSingle ? selected[0] : selected);
+      return;
+    }
+    const raw = value.trim();
+    const err = step.validate ? step.validate(raw, locale) : raw ? null : pt(locale, "fieldRequired");
+    if (err) {
+      setError(err);
+      return;
+    }
+    setError(null);
+    submitAnswer(session.id, raw);
+  };
+
+  const modalityChip = (
+    <Chip className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+      <Camera className="h-3 w-3" /> {MODALITY_LABEL.picture[locale]}
+    </Chip>
+  );
+
+  if (isConfirm) {
+    return (
+      <Card>
+        <StepHeading step={step} locale={locale} hint={MODALITY_LABEL.picture[locale]} />
+        <div className="rounded-xl border border-line bg-soft/50 p-4">
+          <div className="label mb-1.5 flex items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
+            {isInsurance ? t("Coverage on file", "Cobertura en archivo") : pt(locale, "onFile")}
+          </div>
+          <div className="text-[15px] font-medium leading-snug text-ink">{onFileValue ?? "—"}</div>
+          {isInsurance && session.eligibility?.status === "active" && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+              <Chip className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+                Last eligibility: active
+              </Chip>
+              <span>
+                {t(
+                  "Plan on file is not re-checked unless it changed.",
+                  "El plan en archivo no se vuelve a verificar salvo que haya cambiado."
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          <button
+            className="btn-primary"
+            data-demo={`action.${step.id}.same`}
+            onClick={() => submitAnswer(session.id, "same")}
+          >
+            <Check className="h-4 w-4" />
+            {isInsurance ? t("Same plan", "Mismo plan") : pt(locale, "stillCorrect")}
+          </button>
+          <button
+            className="btn-secondary"
+            data-demo={`action.${step.id}.change`}
+            onClick={() => submitAnswer(session.id, "change")}
+          >
+            {isInsurance ? t("Change plan", "Cambiar plan") : pt(locale, "change")}
+          </button>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <TrackChip track={step.track} />
+        {modalityChip}
+        {step.fieldKey && (
+          <Chip className="bg-white text-muted ring-line">
+            V0 · {t("patient-reported", "reportado por el paciente")}
+          </Chip>
+        )}
+      </div>
+      <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
+        {step.prompt[locale]}
+      </h2>
+      {step.helper && (
+        <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-muted">
+          {step.helper[locale]}
+        </p>
+      )}
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/40 p-4 text-center">
+          {isInsurance ? (
+            <div className="w-full rounded-xl border border-line bg-white p-3 text-left shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-indigo-600">
+                  {t("Insurance card", "Tarjeta de seguro")}
+                </span>
+                <ShieldCheck className="h-4 w-4 text-indigo-500" />
+              </div>
+              <div className="mt-2 text-[12.5px] font-semibold text-ink">{session.patientName}</div>
+              <div className="mt-2 text-[9px] font-semibold uppercase tracking-wide text-faint">
+                {t("Member ID", "Member ID")}
+              </div>
+              <div className="font-mono text-[12.5px] font-semibold text-ink">
+                {value || "••••••••••"}
+              </div>
+              <div className="mt-2 flex items-center justify-between border-t border-line pt-1.5 text-[9.5px] text-muted">
+                <span>{t("Front of card", "Frente de la tarjeta")}</span>
+                <ScanLine
+                  className={cx(
+                    "h-4 w-4 text-indigo-500",
+                    scanState === "scanning" && "animate-pulse"
+                  )}
+                />
+              </div>
+            </div>
+          ) : isMeds ? (
+            <div className="w-full rounded-xl border border-line bg-white p-3 text-left shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-indigo-600">
+                  {t("Medication photo", "Foto de medicamentos")}
+                </span>
+                <Pill className="h-4 w-4 text-indigo-500" />
+              </div>
+              <div className="mt-2 space-y-1.5">
+                {(selected.length > 0 ? selected : sampleList.slice(0, 2)).slice(0, 4).map((key, i) => {
+                  const opt = options.find((o) => o.value === key);
+                  return (
+                    <div
+                      key={`${key}-${i}`}
+                      className="flex items-center gap-2 rounded-lg bg-soft/70 px-2 py-1.5 text-[11.5px] font-medium text-ink"
+                    >
+                      <Pill className="h-3 w-3 shrink-0 text-indigo-500" />
+                      <span className="truncate">
+                        {opt ? opt.label[locale] : key}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-2 flex items-center justify-end border-t border-line pt-1.5">
+                <ScanLine
+                  className={cx(
+                    "h-4 w-4 text-indigo-500",
+                    scanState === "scanning" && "animate-pulse"
+                  )}
+                />
+              </div>
+            </div>
+          ) : (
+            <Camera className="h-10 w-10 text-indigo-400" />
+          )}
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            data-demo={`action.${step.id}.photo`}
+            onClick={runScan}
+            disabled={!step.sample || scanState === "scanning"}
+          >
+            <Camera className="h-3.5 w-3.5" />{" "}
+            {scanState === "scanning"
+              ? t("Reading photo…", "Leyendo foto…")
+              : isInsurance
+                ? t("Take a photo of the card", "Tomar foto de la tarjeta")
+                : isMeds
+                  ? t("Take a photo of your medicines", "Tomar foto de sus medicinas")
+                  : t("Take a photo", "Tomar una foto")}
+          </button>
+          {scanState === "read" && (
+            <span className="text-[11px] font-medium text-emerald-700">
+              {t("Read from photo — check and edit below", "Leído de la foto: revise y edite abajo")}
+            </span>
+          )}
+        </div>
+
+        <div>
+          {isChoice ? (
+            <>
+              <div className="label mb-2">
+                {t("Read from the photo — select all that match", "Leído de la foto: seleccione todo lo que coincida")}
+              </div>
+              <div className="grid gap-2">
+                {options.map((opt) => {
+                  const active = selected.includes(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-demo={`option.${step.id}.${opt.value}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setError(null);
+                        if (isSingle) {
+                          setSelected((prev) => (prev.includes(opt.value) ? [] : [opt.value]));
+                        } else {
+                          setSelected((prev) => toggleMulti(prev, opt.value));
+                        }
+                      }}
+                      className={cx(
+                        "flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-[13.5px] font-medium transition-colors",
+                        active
+                          ? "border-indigo-500 bg-indigo-50/70 text-ink"
+                          : "border-line bg-surface text-ink hover:border-line-strong hover:bg-soft/50"
+                      )}
+                    >
+                      <span
+                        className={cx(
+                          "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                          active ? "border-indigo-600 bg-indigo-600 text-white" : "border-line-strong bg-white"
+                        )}
+                      >
+                        {active && <Check className="h-3 w-3" strokeWidth={3} />}
+                      </span>
+                      {opt.label[locale]}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-demo={`action.${step.id}.submit`}
+                  onClick={submit}
+                  disabled={selected.length === 0}
+                >
+                  {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+                </button>
+                {step.sample && (
+                  <SampleButton
+                    sample={step.sample}
+                    locale={locale}
+                    demo={`action.${step.id}.sample`}
+                    onUse={applySample}
+                  />
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="label mb-2">
+                {t("Read from the photo — edit if needed", "Leído de la foto: edite si es necesario")}
+              </div>
+              <input
+                type="text"
+                data-demo={`input.${step.id}`}
+                className={cx(
+                  "input text-[15px]",
+                  error && "border-rose-400 focus:border-rose-500"
+                )}
+                placeholder={step.placeholder?.[locale]}
+                value={value}
+                autoComplete="off"
+                onChange={(e) => {
+                  setValue(e.target.value);
+                  setError(null);
+                }}
+              />
+              {error && (
+                <div className="mt-2.5 flex items-start gap-2 text-[13px] font-medium text-rose-700">
+                  <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className="btn-primary"
+                  data-demo={`action.${step.id}.submit`}
+                  onClick={submit}
+                >
+                  {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
+                </button>
+                {step.sample && (
+                  <SampleButton
+                    sample={step.sample}
+                    locale={locale}
+                    demo={`action.${step.id}.sample`}
+                    onUse={applySample}
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </Card>
   );
@@ -1033,8 +3315,8 @@ function IntroStep({ session }: { session: IntakeSession }) {
               "Este registro escalonado se realiza días antes de la cirugía. Le preguntaremos sobre cambios desde su última visita, medicamentos y alergias, y luego la lista preoperatoria (NPO y transporte a casa) o, para una visita de telesalud, el registro de telesalud y su consentimiento. Una enfermera revisa sus respuestas y un clínico confirma su consentimiento informado."
             )
           : t(
-              "We'll ask about your medicines, what brings you in, and allergies. Lists use form controls; open questions use conversation. You can switch language, pause, or change how a question is asked at any time.",
-              "Le preguntaremos sobre sus medicamentos, el motivo de su visita y sus alergias. Las listas usan formularios; las preguntas abiertas usan conversación. Puede cambiar el idioma, pausar o cambiar el formato en cualquier momento."
+              "We'll ask about your medicines, what brings you in, and allergies. Conversation (text and voice) is primary; form cards and picture steps are supplementary and share the same record. You can switch language, pause, or change how a question is asked at any time.",
+              "Le preguntaremos sobre sus medicamentos, el motivo de su visita y sus alergias. La conversación (texto y voz) es principal; las tarjetas de formulario y los pasos con imagen son complementarios y comparten el mismo registro. Puede cambiar el idioma, pausar o cambiar el formato en cualquier momento."
             )}
       </p>
 
@@ -1118,7 +3400,11 @@ function IntroStep({ session }: { session: IntakeSession }) {
         </div>
       </div>
 
-      <button className="btn-primary mt-5" onClick={() => continueStep(session.id)}>
+      <button
+        className="btn-primary mt-5"
+        data-demo={`action.${session.stepId}.start`}
+        onClick={() => continueStep(session.id)}
+      >
         {t("Start", "Comenzar")} <ArrowRight className="h-4 w-4" />
       </button>
     </Card>
@@ -1175,7 +3461,7 @@ function EligibilityStep({ session }: { session: IntakeSession }) {
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <TrackChip track="T1" />
-          <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A1 · {t("check and show", "verificar y mostrar")}</Chip>
+          <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A2 · {t("check, stage and show", "verificar, preparar y mostrar")}</Chip>
         </div>
         <h2 className="text-[20px] font-semibold text-ink sm:text-[22px]">
           {t("Checking your coverage for the date of service", "Verificando su cobertura para la fecha de servicio")}
@@ -1220,13 +3506,13 @@ function EligibilityStep({ session }: { session: IntakeSession }) {
   const isSelfPay = e.status === "self_pay";
 
   return (
-    <Card>
+    <Card demo="patient.eligibility.result">
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <TrackChip track="T1" />
         <Chip className={active || isSelfPay ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-rose-50 text-rose-700 ring-rose-200"}>
           V2 · {t("payer-confirmed", "confirmado por la aseguradora")}
         </Chip>
-        <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A1 → A2</Chip>
+        <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A2 · {t("check, stage and show", "verificar, preparar y mostrar")}</Chip>
       </div>
       <h2 className="text-[20px] font-semibold text-ink sm:text-[22px]">
         {isSelfPay
@@ -1304,7 +3590,11 @@ function EligibilityStep({ session }: { session: IntakeSession }) {
               "Guardamos este resultado. Está preparado para facturación, aún no escrito en su expediente clínico. A continuación, revise cada consentimiento por separado."
             )}
           </p>
-          <button className="btn-primary" onClick={() => continueStep(session.id)}>
+          <button
+            className="btn-primary"
+            data-demo="action.eligibility.continue"
+            onClick={() => continueStep(session.id)}
+          >
             {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -1329,6 +3619,7 @@ function ConsentDecisionButtons({
   onSign,
   onDecline,
   disabled,
+  demoPrefix,
 }: {
   decision: "pending" | "signed" | "declined";
   locale: Locale;
@@ -1336,12 +3627,14 @@ function ConsentDecisionButtons({
   onSign: () => void;
   onDecline: () => void;
   disabled?: boolean;
+  demoPrefix?: string;
 }) {
   const t = (en: string, es: string) => (locale === "es" ? es : en);
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
+        data-demo={demoPrefix ? `${demoPrefix}.sign` : undefined}
         disabled={disabled}
         onClick={onSign}
         className={cx(
@@ -1364,6 +3657,7 @@ function ConsentDecisionButtons({
       </button>
       <button
         type="button"
+        data-demo={demoPrefix ? `${demoPrefix}.decline` : undefined}
         disabled={disabled}
         onClick={onDecline}
         className={cx(
@@ -1403,6 +3697,8 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
       ) as Record<ConsentId, "signed" | "declined" | "pending">
   );
   const [interpreter, setInterpreter] = useState(false);
+  const minor = isMinorDob(answerValue(session, "dob"));
+  const caregiverSigner = session.answers.caregiverName?.display;
 
   const previewRecords: ConsentRecord[] = CONSENT_DEFS.map((d) => ({
     id: d.id,
@@ -1483,6 +3779,7 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
                 <ConsentDecisionButtons
                   decision={d}
                   locale={locale}
+                  demoPrefix={`consent.${def.id}`}
                   acknowledge={def.id === "npp_ack"}
                   onSign={() => setDecisions((p) => ({ ...p, [def.id]: p[def.id] === "signed" ? "pending" : "signed" }))}
                   onDecline={() => setDecisions((p) => ({ ...p, [def.id]: p[def.id] === "declined" ? "pending" : "declined" }))}
@@ -1504,6 +3801,7 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
       <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-soft/40 p-4">
         <input
           type="checkbox"
+          data-demo="action.consents.interpreter"
           className="mt-0.5 h-4 w-4 accent-brand-600"
           checked={interpreter}
           onChange={(e) => setInterpreter(e.target.checked)}
@@ -1530,6 +3828,15 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
           "El consentimiento informado para anestesia o cirugía no es una casilla: se envía al clínico para su confirmación en el flujo preoperatorio."
         )}
       </p>
+
+      {minor && caregiverSigner && (
+        <p className="mt-3 rounded-xl border border-violet-200 bg-violet-50/50 px-3.5 py-2.5 text-[12px] leading-relaxed text-violet-900">
+          {t(
+            `Minor patient — caregiver authority applies. Consents sign as ${caregiverSigner} (parent/legal guardian) for ${session.answers.legalName?.display || session.patientName}.`,
+            `Paciente menor — aplica la autoridad del cuidador. Los consentimientos los firma ${caregiverSigner} (padre, madre o tutor legal) por ${session.answers.legalName?.display || session.patientName}.`
+          )}
+        </p>
+      )}
 
       <div className="mt-4">
         {gate.gate === "G0" ? (
@@ -1566,6 +3873,7 @@ function ConsentsStep({ session }: { session: IntakeSession }) {
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           className={gate.gate === "G0" ? "btn-primary" : "btn-secondary"}
+          data-demo="action.consents.continue"
           onClick={() => submitConsentsStep(session.id, decisions, interpreter)}
         >
           {gate.gate === "G0"
@@ -1642,6 +3950,7 @@ function PreopConsentStep({ session }: { session: IntakeSession }) {
       <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-soft/40 p-4">
         <input
           type="checkbox"
+          data-demo="action.preopConsent.interpreter"
           className="mt-0.5 h-4 w-4 accent-brand-600"
           checked={interpreter}
           onChange={(e) => setInterpreter(e.target.checked)}
@@ -1663,7 +3972,11 @@ function PreopConsentStep({ session }: { session: IntakeSession }) {
       </label>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button className="btn-primary" onClick={() => submitPreopConsent(session.id, interpreter)}>
+        <button
+          className="btn-primary"
+          data-demo="action.preopConsent.continue"
+          onClick={() => submitPreopConsent(session.id, interpreter)}
+        >
           {pt(locale, "continue")} <ArrowRight className="h-4 w-4" />
         </button>
         <span className="text-[11.5px] text-faint">
@@ -1707,7 +4020,7 @@ function PreopTelehealthConsentStep({ session }: { session: IntakeSession }) {
         <Chip className="bg-amber-50 text-amber-800 ring-amber-200">
           {t("Required for a telehealth visit", "Requerido para una visita de telesalud")}
         </Chip>
-        <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A0 → A2</Chip>
+        <Chip className="bg-sky-50 text-sky-700 ring-sky-200">A1 → A2</Chip>
       </div>
       <h2 className="text-[20px] font-semibold leading-snug tracking-[-0.01em] text-ink sm:text-[22px]">
         {t("Telehealth consent", "Consentimiento para telesalud")}
@@ -1733,6 +4046,7 @@ function PreopTelehealthConsentStep({ session }: { session: IntakeSession }) {
           <ConsentDecisionButtons
             decision={decision}
             locale={locale}
+            demoPrefix="consent.telehealth"
             onSign={() => setDecision((p) => (p === "signed" ? "pending" : "signed"))}
             onDecline={() => setDecision((p) => (p === "declined" ? "pending" : "declined"))}
           />
@@ -1742,6 +4056,7 @@ function PreopTelehealthConsentStep({ session }: { session: IntakeSession }) {
       <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-soft/40 p-4">
         <input
           type="checkbox"
+          data-demo="action.preopTelehealth.interpreter"
           className="mt-0.5 h-4 w-4 accent-brand-600"
           checked={interpreter}
           onChange={(e) => setInterpreter(e.target.checked)}
@@ -1755,8 +4070,8 @@ function PreopTelehealthConsentStep({ session }: { session: IntakeSession }) {
           </span>
           <span className="mt-0.5 block text-[12px] leading-relaxed text-muted">
             {t(
-              "We won't continue automatically or machine-translate consent text — the session routes to interpreter services with your context.",
-              "No continuaremos automáticamente ni traduciremos el consentimiento con máquinas: la sesión se envía al servicio de intérpretes con su contexto."
+              "We won't continue automatically or machine-translate consent text — the session routes to interpreter services with your context and notes “interpreter needed”.",
+              "No continuaremos automáticamente ni traduciremos el consentimiento con máquinas: la sesión se envía al servicio de intérpretes con su contexto y anota «intérprete necesario»."
             )}
           </span>
         </span>
@@ -1797,6 +4112,7 @@ function PreopTelehealthConsentStep({ session }: { session: IntakeSession }) {
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           className={previewGate === "open" ? "btn-primary" : "btn-secondary"}
+          data-demo="action.preopTelehealthConsent.continue"
           onClick={() => submitPreopTelehealthConsent(session.id, decision, interpreter)}
         >
           {previewGate === "open"
@@ -1907,8 +4223,8 @@ function ReviewStep({ session }: { session: IntakeSession }) {
                   {t("Your care team will review these answers first.", "Su equipo de atención revisará estas respuestas primero.")}
                 </strong>{" "}
                 {t(
-                  "Chest tightness that spreads or comes with shortness of breath is flagged for a nurse or clinician to look at before your visit. This is not a diagnosis or triage decision. If this feels like an emergency, call 911 now.",
-                  "La opresión en el pecho que se corre o viene con falta de aire se marca para que una enfermera o un clínico la revise antes de su visita. Esto no es un diagnóstico ni una decisión de triaje. Si esto parece una emergencia, llame al 911 ahora."
+                  "Answers that may need clinical attention — such as chest tightness that spreads, or a screener answer at or above the cutoff — are flagged for a nurse or clinician to look at before your visit. This is not a diagnosis or triage decision. If this feels like an emergency, call 911 now.",
+                  "Las respuestas que pueden necesitar atención clínica —como opresión en el pecho que se corre o una respuesta al cuestionario en o por encima del umbral— se marcan para que una enfermera o un clínico las revise antes de su visita. Esto no es un diagnóstico ni una decisión de triaje. Si esto parece una emergencia, llame al 911 ahora."
                 )}
               </Banner>
             </div>
@@ -1949,6 +4265,76 @@ function ReviewStep({ session }: { session: IntakeSession }) {
               </span>
             </div>
           )}
+          {session.insuranceCard && (() => {
+            const card = session.insuranceCard;
+            const sides = (["front", "back"] as CardSide[]).filter((side) => card[side]);
+            const allFields = sides.flatMap((side) =>
+              (card[side]?.fields ?? []).map((f) => ({ ...f, side }))
+            );
+            const priorityKeys = ["memberId", "payer", "plan", "groupNumber", "rxBin", "claimsAddress"];
+            const shown = priorityKeys
+              .map((k) => allFields.find((f) => f.key === k))
+              .filter((f): f is CardField & { side: CardSide } => Boolean(f));
+            return (
+              <div
+                data-demo="patient.insuranceCard"
+                className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <CreditCard className="h-4 w-4 text-indigo-600" />
+                    <span className="text-[12.5px] font-semibold text-ink">
+                      {t("Insurance card photos · media capture", "Fotos de la tarjeta de seguro · captura de medios")}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {sides.map((side) => (
+                      <Chip key={side} className="bg-white text-indigo-700 ring-indigo-200">
+                        <CheckCircle2 className="h-3 w-3" />{" "}
+                        {side === "front" ? t("Front processed", "Frente procesado") : t("Back processed", "Reverso procesado")}
+                      </Chip>
+                    ))}
+                    <span className="text-[11px] text-muted">
+                      {allFields.length} {t("fields extracted", "campos extraídos")}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {shown.map((f) => (
+                    <div key={`${f.side}-${f.key}`} className="rounded-lg border border-line bg-surface px-3 py-2">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wide text-faint">
+                        <span>{f.label[locale] ?? f.label.en}</span>
+                        <span className="font-mono text-emerald-700">{f.confidence}%</span>
+                      </div>
+                      <div className="mt-0.5 break-words text-[12px] leading-snug text-ink">{f.value}</div>
+                    </div>
+                  ))}
+                </div>
+                {card.checks && card.checks.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {card.checks.map((c) => (
+                      <Chip
+                        key={c.label}
+                        className={
+                          c.ok
+                            ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                            : "bg-rose-50 text-rose-700 ring-rose-200"
+                        }
+                      >
+                        {c.ok ? <Check className="h-3 w-3" /> : <CircleAlert className="h-3 w-3" />} {c.label}
+                      </Chip>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                  {t(
+                    "Photos were read on-session (simulated OCR in this prototype) and matched against the session answers. The images stay attached to the session as media evidence; only the confirmed fields are written to the chart.",
+                    "Las fotos se leyeron en la sesión (OCR simulado en este prototipo) y se compararon con las respuestas de la sesión. Las imágenes quedan adjuntas como evidencia multimedia; solo los campos confirmados se escriben en el expediente."
+                  )}
+                </p>
+              </div>
+            );
+          })()}
           {confirmKeys.length > 0 && (
             <div className="mt-4 space-y-1.5">
               {confirmKeys.map((k) => {
@@ -1990,6 +4376,11 @@ function ReviewStep({ session }: { session: IntakeSession }) {
                     <div className="mt-0.5 text-[13.5px] leading-relaxed text-ink">{a.display}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {a.capture === "insurance-card" && (
+                      <Chip className="bg-indigo-50 text-indigo-700 ring-indigo-200">
+                        <Camera className="h-3 w-3" /> {t("card photo", "foto de tarjeta")}
+                      </Chip>
+                    )}
                     {a.locale === "es" && <Chip className="bg-soft text-muted ring-line">ES</Chip>}
                     <VerifyChip verify={a.verify} label={false} />
                   </div>
@@ -2045,7 +4436,11 @@ function ReviewStep({ session }: { session: IntakeSession }) {
       )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button className="btn-primary" onClick={() => submitPatientReview(session.id)}>
+        <button
+          className="btn-primary"
+          data-demo={`action.${session.stepId}.submit`}
+          onClick={() => submitPatientReview(session.id)}
+        >
           {isClinical
             ? t("Send to care team", "Enviar al equipo de atención")
             : isEstablished
@@ -2101,10 +4496,10 @@ function TerminalState({ session }: { session: IntakeSession }) {
     body = pt(locale, "pausedBody");
     actions = (
       <>
-        <button className="btn-primary" onClick={() => togglePause(session.id)}>
+        <button className="btn-primary" data-demo="action.terminal.resume" onClick={() => togglePause(session.id)}>
           <Play className="h-4 w-4" /> {pt(locale, "resume")}
         </button>
-        <button className="btn-secondary" onClick={() => restartDemoSession(session.scenario)}>
+        <button className="btn-secondary" data-demo="action.terminal.restart" onClick={() => restartDemoSession(session.scenario)}>
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
       </>
@@ -2168,10 +4563,10 @@ function TerminalState({ session }: { session: IntakeSession }) {
     );
     actions = (
       <>
-        <button className="btn-primary" onClick={() => openAgent(session.id)}>
+        <button className="btn-primary" data-demo="action.terminal.agent" onClick={() => openAgent(session.id)}>
           <UserRound className="h-4 w-4" /> {t("Continue as staff (takeover)", "Continuar como personal (tomar control)")}
         </button>
-        <button className="btn-secondary" onClick={() => restartDemoSession(session.scenario)}>
+        <button className="btn-secondary" data-demo="action.terminal.restart" onClick={() => restartDemoSession(session.scenario)}>
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
       </>
@@ -2210,7 +4605,7 @@ function TerminalState({ session }: { session: IntakeSession }) {
       <>
         {session.scenario === "preop" &&
           (session.gateReason === "consent_declined" || session.gateReason === "consent_missing") && (
-            <button className="btn-primary" onClick={() => reopenPreopConsent(session.id)}>
+            <button className="btn-primary" data-demo="action.terminal.reopenConsent" onClick={() => reopenPreopConsent(session.id)}>
               <RotateCcw className="h-3.5 w-3.5" /> {t("Review telehealth consent", "Revisar consentimiento de telesalud")}
             </button>
           )}
@@ -2221,11 +4616,12 @@ function TerminalState({ session }: { session: IntakeSession }) {
               ? "btn-secondary"
               : "btn-primary"
           }
+          data-demo="action.terminal.restart"
           onClick={() => restartDemoSession(session.scenario)}
         >
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
-        <button className="btn-secondary" onClick={() => setScreen("exceptions")}>
+        <button className="btn-secondary" data-demo="action.terminal.exceptions" onClick={() => setScreen("exceptions")}>
           {t("View exception queue", "Ver cola de excepciones")}
         </button>
       </>
@@ -2251,7 +4647,7 @@ function TerminalState({ session }: { session: IntakeSession }) {
         <div className="flex flex-wrap items-center gap-2">
           <TrackChip track={isPreop ? "T3" : "T2"} />
           <VerifyChip verify="V0" />
-          <Chip className="bg-amber-50 text-amber-800 ring-amber-200">A0 · {t("capture & show", "capturar y mostrar")}</Chip>
+          <Chip className="bg-amber-50 text-amber-800 ring-amber-200">A1 · {t("capture & show", "capturar y mostrar")}</Chip>
           {isPreop && (
             <Chip className="bg-violet-50 text-violet-700 ring-violet-200">
               {t("Informed consent · routed to clinician", "Consentimiento informado · enviado al clínico")}
@@ -2278,13 +4674,13 @@ function TerminalState({ session }: { session: IntakeSession }) {
     );
     actions = (
       <>
-        <button className="btn-primary" onClick={() => openAgent(session.id)}>
+        <button className="btn-primary" data-demo="action.terminal.agent" onClick={() => openAgent(session.id)}>
           <UserRound className="h-4 w-4" />{" "}
           {isPreop
             ? t("Open pre-op review (staff view)", "Abrir revisión preoperatoria (vista del personal)")
             : t("Open clinical review (staff view)", "Abrir revisión clínica (vista del personal)")}
         </button>
-        <button className="btn-secondary" onClick={() => restartDemoSession(session.scenario)}>
+        <button className="btn-secondary" data-demo="action.terminal.restart" onClick={() => restartDemoSession(session.scenario)}>
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
       </>
@@ -2334,10 +4730,10 @@ function TerminalState({ session }: { session: IntakeSession }) {
     ) : null;
     actions = (
       <>
-        <button className="btn-primary" onClick={() => openAgent(session.id)}>
+        <button className="btn-primary" data-demo="action.terminal.agent" onClick={() => openAgent(session.id)}>
           <UserRound className="h-4 w-4" /> {t("Confirm as staff", "Confirmar como personal")}
         </button>
-        <button className="btn-secondary" onClick={() => restartDemoSession(session.scenario)}>
+        <button className="btn-secondary" data-demo="action.terminal.restart" onClick={() => restartDemoSession(session.scenario)}>
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
       </>
@@ -2375,7 +4771,7 @@ function TerminalState({ session }: { session: IntakeSession }) {
         <button className="btn-primary" onClick={() => restartDemoSession(session.scenario)}>
           <RotateCcw className="h-3.5 w-3.5" /> {t("Start over", "Empezar de nuevo")}
         </button>
-        <button className="btn-secondary" onClick={() => setScreen("board")}>
+        <button className="btn-secondary" data-demo="action.terminal.board" onClick={() => setScreen("board")}>
           {t("View downstream status board", "Ver tablero de estado posterior")}
         </button>
       </>
@@ -2434,6 +4830,7 @@ function answerLabel(key: string, locale: Locale): string {
 }
 
 function SidePanels({ session }: { session: IntakeSession }) {
+  const overrides = useApp((s) => s.modalityOverrides);
   const locale = session.locale;
   const t = (en: string, es: string) => (locale === "es" ? es : en);
   const step = getStep(session.stepId);
@@ -2453,16 +4850,25 @@ function SidePanels({ session }: { session: IntakeSession }) {
 
   const nextId = remaining.length > 1 ? remaining[1] : null;
   const nextStep = nextId ? ALL_STEPS[nextId] : null;
+  const nextModality = nextStep
+    ? isModalityQuestion(nextStep)
+      ? resolveModality(session, nextStep, overrides)
+      : null
+    : null;
   const nextPreview = nextStep
-    ? nextStep.kind === "conversation"
-      ? t("a question in your own words", "una pregunta con sus propias palabras")
-      : nextStep.kind === "consent"
-        ? t("separate consent cards", "tarjetas de consentimiento separadas")
-        : nextStep.kind === "review" || nextStep.kind === "info"
-          ? t("review and submit", "revisar y enviar")
-          : nextStep.kind === "confirm"
-              ? t("confirming what's on file", "confirmar lo que está en archivo")
-              : t("a short form card", "una tarjeta de formulario breve")
+    ? nextStep.kind === "consent"
+      ? t("separate consent cards", "tarjetas de consentimiento separadas")
+      : nextStep.kind === "review" || nextStep.kind === "info"
+        ? t("review and submit", "revisar y enviar")
+        : nextModality === "voice"
+          ? t("a spoken question on this call", "una pregunta hablada en esta llamada")
+          : nextModality === "picture"
+            ? t("a picture step (card or photo)", "un paso con imagen (tarjeta o foto)")
+            : nextModality === "chat"
+              ? t("a question in your own words", "una pregunta con sus propias palabras")
+              : nextStep.kind === "confirm"
+                ? t("confirming what's on file", "confirmar lo que está en archivo")
+                : t("a short form card", "una tarjeta de formulario breve")
     : null;
 
   return (

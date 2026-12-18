@@ -22,6 +22,9 @@ import IntakeBuilder from "./screens/IntakeBuilder";
 import RulesConsole from "./screens/RulesConsole";
 import AuditQuality from "./screens/AuditQuality";
 import { cx } from "./components/ui";
+import { AgendaCard } from "./components/demo/AgendaCard";
+import { FakeCursor } from "./components/demo/FakeCursor";
+import { DemoControlBar } from "./components/demo/DemoControlBar";
 
 interface NavItem {
   id: ScreenId;
@@ -71,7 +74,7 @@ function BrandMark({ compact = false }: { compact?: boolean }) {
         <div className="text-[16px] font-semibold tracking-[-0.01em] text-white">IntakeMe</div>
         {!compact && (
           <div className="text-[10.5px] font-medium tracking-wide text-brand-200/70">
-            Unified verified intake · v0.1
+            Unified verified intake · v0.4
           </div>
         )}
       </div>
@@ -175,7 +178,7 @@ export default function App() {
             <RotateCcw className="h-3.5 w-3.5" /> Reset demo data
           </button>
           <p className="mt-3 text-[10.5px] leading-relaxed text-brand-200/45">
-            Simulated data only · no real PHI · not a medical device. Built from PDD v0.1 (Dec 2026).
+            Simulated data only · no real PHI · not a medical device. Built from PDD v0.4 (Dec 2026).
           </p>
         </div>
       </aside>
@@ -223,11 +226,14 @@ export default function App() {
         <main className="mx-auto max-w-[1380px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {render()}
           <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4 text-[11px] text-faint">
-            <span>IntakeMe prototype · PDD v0.1 · simulated data, no backend</span>
+            <span>IntakeMe prototype · PDD v0.4 · simulated data, no backend</span>
             <span>MIT License · built with React + Vite + Tailwind</span>
           </footer>
         </main>
       </div>
+      <AgendaCard />
+      <FakeCursor />
+      <DemoControlBar />
     </div>
   );
 }

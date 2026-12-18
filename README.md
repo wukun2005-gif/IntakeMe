@@ -4,14 +4,14 @@
 
 ![IntakeMe one-click demos — captions and voiceover](public/demo-intro.gif)
 
-**Unified, verified intake sessions for ambulatory access centers** — an interactive, in-browser prototype of the product design document *PDD | IntakeMe v0.3* (Dec 2026, Kun Wu).
+**Unified, verified intake sessions for ambulatory access centers** — an interactive, in-browser prototype of the product design document *PDD | IntakeMe v0.4* (Dec 2026, Kun Wu).
 
 ## Full documents — click to read
 
 All documents render inline on GitHub (tables, figures and links intact); Word originals are available for download from the same page.
 
 - **[Market research report — 中文](docs/research-report-cn.md)** · [English](docs/research-report-en.md)
-- **[Product design document — PDD v0.3](docs/pdd-intake-me.md)**
+- **[Product design document — PDD v0.4](docs/pdd-intake-me.md)**
 - [All documents & .docx downloads →](docs/README.md)
 
 > **Simulated data only.** Every patient, payer response, write-back, audit event and metric runs in your browser with fictional data. There is no backend, no API keys and no real PHI. IntakeMe is not a medical device and does not diagnose, recommend treatment, promise prior-authorization approval, guarantee coverage or guarantee claim payment.
@@ -39,7 +39,7 @@ The PDD proposes **evidence-stamped, consent-gated intake**: every answer is sta
 
 This prototype turns that into a working loop you can click through:
 
-**Patient** → answers in a bilingual (EN/ES) form-and-conversation session → live validation, in-session 270/271 eligibility, separate consent cards → staged answers.
+**Patient** → answers in a bilingual (EN/ES) conversation-first, multi-modal session (conversational text : voice : form : picture ≈ 3.5 : 3.5 : 2 : 1; voice-only channel 10 : 0 : 0 : 0) → live validation, in-session 270/271 eligibility, separate consent cards → staged answers. Picture steps also demo media capture: uploading insurance card front/back photos and processing them on-session into extracted fields with confidence scores and cross-checks.
 **Operations** → exception queue and agent workspace → human takeover, staff correction, 270/271 re-run → required confirmation → write-back with audit ID and downstream triggers.
 **Admin & compliance** → intake builder, rules & mappings console, audit explorer, quality loop with shadow-validated configuration suggestions.
 
@@ -47,13 +47,13 @@ This prototype turns that into a working loop you can click through:
 
 | Screen | Role | What it shows |
 |---|---|---|
-| **Overview** | Demo | Rule matrix, POC gates, eight features, five walkthrough launchers, operator shortcuts |
-| **Patient intake session** | Patient | One question / form card at a time; modality follows question type; answer-driven branching (insurance type → policyholder/subscriber fields, minor DOB → caregiver authority, pre-op vs telehealth → NPO/ride or emergency address/tech check, clinical answer → follow-up, screener cutoff → escalation); EN↔ES switch as one application of the same mechanism; inline validation; body-map picker; live “Collected so far”; pause/resume; staged → confirmed states; **Pre-op / telehealth** staged flow with NPO checklist, ride home, telehealth consent gate and interpreter routing |
+| **Overview** | Demo | Rule matrix, POC gates, eight features, seven walkthrough launchers, operator shortcuts |
+| **Patient intake session** | Patient | One question / form card at a time; modality mix conversation-first (text 3.5 : voice 3.5 : form 2 : picture 1) with a voice-only channel override to 10 : 0 : 0 : 0, including a live voice-call simulation (AI prompt TTS + patient speech-to-text streaming + TTS); answer-driven branching (insurance type → policyholder/subscriber fields, minor DOB → caregiver authority, pre-op vs telehealth → NPO/ride or emergency address/tech check, clinical answer → follow-up, screener cutoff → escalation); EN↔ES switch as one application of the same mechanism; inline validation; body-map picker; live “Collected so far”; pause/resume; staged → confirmed states; **Pre-op / telehealth** staged flow with NPO checklist, ride home, telehealth consent gate and interpreter routing |
 | **Consent center** | Patient | Separate consent cards with purpose, version, language, signature state; NPP acknowledgment tracked as acknowledgment (never consent to treat); gate banner; interpreter toggle; submit/stage/block |
 | **Agent workspace** | Staff | Queue + session detail: transcript, structured fields with T/V/A stamps, verification chips, rule stamp at the current state, contextual next action, takeover/hand-back, staff edit, eligibility re-run, clinical confirmation workflow, write-back, audit trail |
 | **Exception queue** | Staff | One queue per reason code with owner, age, context, next step and resolution notes — no silent failures |
 | **Downstream status board** | Staff | Per patient: registration status, eligibility, write-back + audit ID, billing pre-check, rooming/clinical prep, consent record & language |
-| **Intake builder** | Admin | Question bank by track/scenario, modality per question (live override: form ↔ conversation), branching, required flags, language versions, template pool for pre-op/telehealth |
+| **Intake builder** | Admin | Question bank by track/scenario, modality per question (live override: conversational text, conversational voice, form card, picture), branching, required flags, language versions, template pool for pre-op/telehealth |
 | **Rules & mappings** | Admin / Compliance | Interactive rule matrix; consent requirements (live); verification threshold; exception routing; field-to-consumer write-back registry with customization-ratio gauge and >30% No-Go warning |
 | **Audit & quality** | Admin / Compliance | Live POC KPI cards, consent version/language coverage, failure clusters, configuration suggestions with Proposed → Shadow validated → Signed off workflow, searchable audit explorer |
 

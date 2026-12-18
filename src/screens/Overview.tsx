@@ -9,12 +9,12 @@ import {
   FileSearch,
   GitBranch,
   Headset,
-  Languages,
   LayoutGrid,
   ListChecks,
   ListTree,
   MessageSquareText,
   Phone,
+  Play,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -23,7 +23,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { isAttention, useApp } from "../store";
-import type { ScreenId } from "../types";
+import type { Scenario, ScreenId } from "../types";
 import {
   ACTION_LEVELS,
   ACTION_STYLES,
@@ -33,6 +33,7 @@ import {
   resolveAction,
 } from "../rules";
 import { Card, Chip, GateChip, TrackChip, cx } from "../components/ui";
+import { demoRunner } from "../demo/runner";
 
 const FEATURES: {
   n: number;
@@ -54,21 +55,22 @@ const FEATURES: {
   },
   {
     n: 2,
-    name: "Adaptive form-and-conversation intake",
+    name: "Conversation-first, multi-modal intake",
     priority: "P0",
-    problem: "Typing a long form is slow, but open conversation is awkward for check-box and structured answers.",
+    problem: "Typing a long form is slow, open conversation is awkward for check-box answers, and a photo is quicker for a card or medicine list. Conversation (text + voice) leads; form and picture steps are supplementary at roughly 3.5 : 3.5 : 2 : 1, and a voice-only channel becomes 10 : 0 : 0 : 0.",
     screen: "builder",
     link: "Open builder",
     icon: MessageSquareText,
   },
   {
     n: 3,
-    name: "Answer-driven flow and instant language switching",
+    name: "Answer-driven flow and branching",
     priority: "P0",
-    problem: "The next question and the language do not follow the patient's last answer.",
+    problem:
+      "Static forms ask every question regardless of earlier answers — minors sign as adults, telehealth never asks for an emergency address, and a language choice applies only after submission.",
     screen: "patient",
     link: "Try the flow",
-    icon: Languages,
+    icon: ListTree,
   },
   {
     n: 4,
@@ -122,14 +124,15 @@ const WALKTHROUGHS: {
   title: string;
   steps: string[];
   cta: string;
-  scenario: "new-patient" | "clinical" | "established" | "preop" | "consent";
+  scenario: Scenario;
   accent: string;
 }[] = [
   {
     n: 1,
-    title: "Registration with Spanish switch, eligibility exception & write-back",
+    title: "Registration with Spanish switch, branching, eligibility exception & write-back",
     steps: [
-      "Patient picks Español — next prompt switches instantly",
+      "Patient picks Español — next prompt switches instantly; language is one answer-driven branch",
+      "Minor date of birth inserts caregiver authority questions; Aetna with another policyholder inserts subscriber fields",
       "Inline validation catches a missing street number before the 270 is sent",
       "Inactive plan returns inside the call → exception with owner → human takeover",
       "Registrar corrects the member ID, re-runs 270/271, confirms & writes back",
@@ -145,6 +148,7 @@ const WALKTHROUGHS: {
       "Medication check-box grid (form is better)",
       "“What brings you in today?” answered in the patient's own words",
       "Body-map picker + allergy grid return to form controls without losing context",
+      "Screener answer at or above the cutoff inserts an escalation step and flags clinical review",
       "Submitted as a pending-confirmation record — never a diagnosis",
     ],
     cta: "Start clinical pre-visit",
@@ -182,13 +186,39 @@ const WALKTHROUGHS: {
     title: "Declined consent closes gate G1 — nothing is written",
     steps: [
       "Decline consent to treat on its own card",
-      "Gate G1 caps every track at A0 and opens a compliance exception",
+      "Gate G1 caps every track at A1 and opens a compliance exception",
       "Patient sees exactly what is missing and what happens next",
       "Sign it again → gate G0 reopens, submit, confirm, write back with audit ID",
     ],
     cta: "Open consent center",
     scenario: "consent",
     accent: "from-rose-50 to-transparent",
+  },
+  {
+    n: 6,
+    title: "Voice-only phone call: every question spoken (10 : 0 : 0 : 0)",
+    steps: [
+      "Voice-only channel overrides every question type to conversational voice",
+      "Agent prompt plays as TTS; patient speech plays as TTS and streams character by character as live STT",
+      "Spoken answers drive the same branches: payer → subscriber, in-call 270/271 eligibility, separate consent cards",
+      "Staged registration → front-desk confirmation → write-back with audit ID and triggers",
+    ],
+    cta: "Start voice-only call",
+    scenario: "voice-call",
+    accent: "from-teal-50 to-transparent",
+  },
+  {
+    n: 7,
+    title: "Insurance card photos: front/back upload, OCR fields and cross-check",
+    steps: [
+      "Patient uploads the front and back of the insurance card (file picker, drag-and-drop or sample photo)",
+      "On-session processing: quality check → OCR → extracted fields with confidence scores",
+      "Extracted payer, name and member ID are cross-checked against answers; member ID auto-fills for confirmation",
+      "Media stays attached as evidence; review, agent workspace and audit show the fields read from each side",
+    ],
+    cta: "Start card-photo intake",
+    scenario: "card-upload",
+    accent: "from-indigo-50 to-transparent",
   },
 ];
 
@@ -208,7 +238,7 @@ export default function Overview() {
         <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <Chip className="bg-brand-600 text-white ring-brand-600">PDD v0.1 · Dec 2026</Chip>
+              <Chip className="bg-brand-600 text-white ring-brand-600">PDD v0.4 · Dec 2026</Chip>
               <Chip className="bg-white/80 text-muted ring-line">Interactive prototype</Chip>
               <Chip className="bg-amber-50 text-amber-800 ring-amber-200">Simulated data · no PHI</Chip>
             </div>
@@ -240,6 +270,14 @@ export default function Overview() {
               <button className="btn-ghost" onClick={() => setScreen("exceptions")}>
                 <ListChecks className="h-4 w-4" /> Exception queue ({openEx})
               </button>
+              <button
+                className="btn-secondary"
+                data-demo="demo.playAll.hero"
+                onClick={() => void demoRunner.startAll()}
+                title="Play the 7 walkthroughs with captions and voiceover"
+              >
+                <Play className="h-4 w-4" /> One-click demo tour
+              </button>
             </div>
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[11.5px] text-muted">
               <span className="inline-flex items-center gap-1.5">
@@ -249,7 +287,7 @@ export default function Overview() {
                 <GitBranch className="h-3.5 w-3.5 text-brand-600" /> Rule matrix T × V → A, gate G overrides
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-brand-600" /> No auto-commit at v0.1
+                <ShieldCheck className="h-3.5 w-3.5 text-brand-600" /> No auto-commit at v0.3
               </span>
             </div>
           </div>
@@ -287,7 +325,7 @@ export default function Overview() {
                 <div>
                   <div className="text-[12.5px] font-semibold text-ink">Consent & access gate — may we act at all?</div>
                   <div className="mt-0.5 text-[11.5px] leading-snug text-muted">
-                    G1 caps every track at A0: capture, explain, route. Nothing is written back or triggered.
+                    G1 caps every track at A1: capture, explain, route. Nothing is written back or triggered.
                   </div>
                 </div>
               </div>
@@ -313,7 +351,7 @@ export default function Overview() {
             <div>
               <h2 className="text-[15px] font-semibold text-ink">The rule matrix</h2>
               <p className="mt-0.5 text-[12px] text-muted">
-                Highest action allowed at each (track × verification) stamp. Gate G1 overrides everything to A0.
+                Highest action allowed at each (track × verification) stamp. Gate G1 overrides everything to A1.
               </p>
             </div>
             <button
@@ -386,8 +424,8 @@ export default function Overview() {
             </div>
             <p className="mt-2 text-[12px] leading-relaxed text-muted">
               A required consent missing or withdrawn, or an unmet language/accessibility need, caps{" "}
-              <em>every</em> track at A0: capture, explain in plain language, route to a human or interpreter. No A1
-              check, no write-back, no trigger. The patient is never left in silence or given a guess.
+              <em>every</em> track at A1: capture, explain in plain language, route to a human or interpreter. No A2
+              check or staging, no write-back, no trigger. The patient is never left in silence or given a guess.
             </p>
             <div className="mt-3 flex flex-wrap gap-1.5">
               <GateChip gate="G0" />
@@ -480,12 +518,20 @@ export default function Overview() {
       <div>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">Five walkthroughs you can run now</h2>
+            <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-ink">Seven walkthroughs you can run now</h2>
             <p className="mt-0.5 text-[12.5px] text-muted">
               Replay the PDD §5 scenarios end to end: patient session → exception/takeover → confirmation → downstream
-              board & audit trail. Every run resets its own demo session.
+              board & audit trail. Every run resets its own demo session. Or press <strong className="font-semibold text-ink">One-click demo</strong> on any card to watch it played with captions and voiceover.
             </p>
           </div>
+          <button
+            className="btn-primary btn-sm"
+            data-demo="demo.playAll"
+            onClick={() => void demoRunner.startAll()}
+            title="Play all seven one-click demos in sequence with captions and voiceover"
+          >
+            <Play className="h-3.5 w-3.5" /> Play all 7 demos
+          </button>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {WALKTHROUGHS.map((w) => (
@@ -508,13 +554,23 @@ export default function Overview() {
                     </li>
                   ))}
                 </ol>
-                <button
-                  className="btn-secondary btn-sm mt-4 w-full group"
-                  onClick={() => openPatientDemo(w.scenario, true)}
-                >
-                  {w.cta}
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                </button>
+                <div className="mt-4 flex flex-col gap-2">
+                  <button
+                    className="btn-primary btn-sm w-full"
+                    data-demo={`demo.launch.${w.scenario}`}
+                    onClick={() => void demoRunner.start(w.scenario)}
+                    title="Play this walkthrough with captions and voiceover"
+                  >
+                    <Play className="h-3.5 w-3.5" /> One-click demo · captions &amp; voice
+                  </button>
+                  <button
+                    className="btn-secondary btn-sm w-full group"
+                    onClick={() => openPatientDemo(w.scenario, true)}
+                  >
+                    {w.cta}
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -568,7 +624,7 @@ export default function Overview() {
       {/* Scope note */}
       <div className="rounded-2xl border border-line bg-soft/50 px-5 py-4 text-[11.5px] leading-relaxed text-muted">
         <strong className="font-semibold text-ink">About this prototype.</strong> Built from the PDD{" "}
-        <em>IntakeMe — Unified, verified intake sessions for ambulatory access centers</em> (v0.1, Dec 2026). Every
+        <em>IntakeMe — Unified, verified intake sessions for ambulatory access centers</em> (v0.4, Dec 2026). Every
         patient, payer response, write-back and metric is simulated in your browser — no backend, no API keys, no real
         PHI. IntakeMe is not a medical device and does not diagnose, recommend treatment, promise PA approval, guarantee
         coverage or guarantee claim payment. EHR/PM, clearinghouse and language-pack integrations are demonstrated as

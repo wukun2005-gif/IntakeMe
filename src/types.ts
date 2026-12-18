@@ -11,11 +11,27 @@ export type ScreenId =
 
 export type Track = "T1" | "T2" | "T3" | "T4";
 export type Verify = "V0" | "V1" | "V2" | "V3" | "V4";
-export type ActionLevel = "A0" | "A1" | "A2" | "A3";
+export type ActionLevel = "A1" | "A2" | "A3";
 export type Gate = "G0" | "G1";
 export type Locale = "en" | "es";
-export type Scenario = "new-patient" | "established" | "clinical" | "preop" | "consent";
-export type FlowScenario = "new-patient" | "established" | "clinical" | "preop";
+export type Scenario =
+  | "new-patient"
+  | "established"
+  | "clinical"
+  | "preop"
+  | "voice-call"
+  | "card-upload"
+  | "consent";
+export type FlowScenario =
+  | "new-patient"
+  | "established"
+  | "clinical"
+  | "preop"
+  | "voice-call"
+  | "card-upload";
+
+/** How a question is presented to the patient. Conversation is primary (text + voice). */
+export type Modality = "chat" | "voice" | "form" | "picture";
 export type Channel = "phone" | "web" | "sms";
 export type SessionStatus =
   | "in_progress"
@@ -49,6 +65,36 @@ export interface AnswerRecord {
   locale: Locale;
   source: "patient" | "staff";
   at: string;
+  /** True when the patient confirmed this value from a processed media capture. */
+  capture?: "insurance-card";
+}
+
+/** One field read from a photo of an insurance card (front or back). */
+export interface CardField {
+  key: string;
+  label: Bib;
+  value: string;
+  confidence: number;
+}
+
+export type CardSide = "front" | "back";
+
+export interface CardCapture {
+  side: CardSide;
+  fileName: string;
+  source: "upload" | "sample";
+  capturedAt: string;
+  fields: CardField[];
+}
+
+/** Media collected from the patient and processed inside the session. */
+export interface InsuranceCardMedia {
+  front?: CardCapture;
+  back?: CardCapture;
+  /** Member ID read from the front photo and offered for confirmation. */
+  memberId?: string;
+  /** Cross-check of extracted fields against the session answers. */
+  checks?: { label: string; ok: boolean }[];
 }
 
 export interface TranscriptEntry {
@@ -94,7 +140,8 @@ export interface AuditEvent {
     | "takeover"
     | "writeback"
     | "exception"
-    | "quality";
+    | "quality"
+    | "media";
   actor: string;
   detail: string;
 }
@@ -135,6 +182,8 @@ export interface IntakeSession {
   patientId: string;
   patientName: string;
   channel: Channel;
+  /** Voice-only interaction channel: every question is spoken regardless of its default modality. */
+  voiceOnly?: boolean;
   scenario: Scenario;
   locale: Locale;
   status: SessionStatus;
@@ -155,6 +204,8 @@ export interface IntakeSession {
   clinical?: ClinicalRecord;
   flags: { interpreterNeeded?: boolean; accessNeed?: boolean; redFlag?: boolean; identityMismatch?: boolean };
   onFile?: OnFileRecord;
+  /** Front/back insurance card photos collected from the patient and the fields read from them. */
+  insuranceCard?: InsuranceCardMedia;
   createdAt: string;
   updatedAt: string;
 }

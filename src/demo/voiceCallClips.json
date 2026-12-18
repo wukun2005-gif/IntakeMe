@@ -1,0 +1,42 @@
+{
+  "language": {
+    "ai": "Welcome to the access center. Which language would you like to continue in?",
+    "patient": "English.",
+    "recognized": "English"
+  },
+  "legalName": {
+    "ai": "What is your full legal name?",
+    "patient": "Maria Elena Garcia.",
+    "recognized": "Maria Elena Garcia"
+  },
+  "dob": {
+    "ai": "What is your date of birth?",
+    "patient": "April twelfth, nineteen eighty-seven.",
+    "recognized": "1987-04-12"
+  },
+  "address": {
+    "ai": "What is your home address?",
+    "patient": "Fourteen twenty Southwest Eighth Street, Apartment four, Miami, Florida, three three one three five.",
+    "recognized": "1420 SW 8th St, Apt 4, Miami, FL 33135"
+  },
+  "phone": {
+    "ai": "What is the best phone number to reach you?",
+    "patient": "Three zero five, five five five, zero one four eight.",
+    "recognized": "(305) 555-0148"
+  },
+  "payer": {
+    "ai": "Which insurance plan will you use for this visit?",
+    "patient": "Aetna P P O.",
+    "recognized": "Aetna PPO"
+  },
+  "subscriberSame": {
+    "ai": "Is the policyholder the same person as the patient?",
+    "patient": "Yes, I am the policyholder.",
+    "recognized": "Yes — I am the policyholder"
+  },
+  "memberId": {
+    "ai": "What is your member ID?",
+    "patient": "A E T, four eight two, zero one nine three.",
+    "recognized": "AET4820193"
+  }
+}

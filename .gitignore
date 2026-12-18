@@ -58,3 +58,8 @@ raw ideas.txt
 pdd-assets/
 .vercel
 .env*
+
+# agent scratch helpers
+.md_convert.py
+.pdd_*
+.verify*

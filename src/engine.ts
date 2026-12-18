@@ -24,6 +24,7 @@ import {
   answerValue,
   getStep,
   optionLabel,
+  screenerAtOrAboveCutoff,
 } from "./flows";
 import {
   CONSENT_DEFS,
@@ -175,10 +176,11 @@ export function detectRedFlag(session: IntakeSession): boolean {
     /chest|tightness|pressure|pecho|opresi[oó]n/.test(text) || map.includes("chest");
   const spread =
     rad.includes("left_arm") ||
+    rad.includes("right_arm") ||
     rad.includes("jaw") ||
     rad.includes("breathing") ||
     /left arm|brazo izquierdo|shortness of breath|falta de aire/.test(text);
-  return (chest && spread) || /chest pain|dolor de pecho/.test(text);
+  return (chest && spread) || /chest pain|dolor de pecho/.test(text) || screenerAtOrAboveCutoff(session);
 }
 
 export function buildClinicalItems(session: IntakeSession): ClinicalItem[] {
@@ -199,6 +201,7 @@ export function buildClinicalItems(session: IntakeSession): ClinicalItem[] {
   push("bodyMap", "Body map");
   push("allergies", "Allergies");
   push("allergyOther", "Other allergy");
+  push("screener", "Two-week interest/pleasure screener");
   return out;
 }
 
@@ -250,7 +253,15 @@ export const FIELD_LABELS: Record<string, string> = {
   address: "Address",
   phone: "Phone",
   payer: "Payer",
+  subscriberSame: "Policyholder is the patient",
+  subscriberName: "Policyholder legal name",
+  subscriberDob: "Policyholder date of birth",
+  subscriberRelation: "Patient relationship to policyholder",
+  caregiverName: "Parent / legal guardian name",
+  caregiverRelation: "Caregiver relationship",
+  caregiverAuthority: "Caregiver authority",
   memberId: "Member ID",
+  language: "Preferred language",
   medications: "Medications",
   medOther: "Other medication",
   chiefComplaint: "Chief complaint",
@@ -259,6 +270,8 @@ export const FIELD_LABELS: Record<string, string> = {
   bodyMap: "Body map",
   allergies: "Allergies",
   allergyOther: "Other allergy",
+  screener: "Two-week interest/pleasure screener",
+  screenerEscalation: "Screener escalation acknowledgment",
   pharmacy: "Pharmacy",
   visitReason: "Reason for visit",
   visitOther: "Reason detail",
@@ -321,7 +334,11 @@ export function writeBackFieldLabels(session: IntakeSession): string[] {
 }
 
 export function triggersFor(session: IntakeSession): string[] {
-  if (session.scenario === "new-patient") {
+  if (
+    session.scenario === "new-patient" ||
+    session.scenario === "voice-call" ||
+    session.scenario === "card-upload"
+  ) {
     const out = [
       "Front desk queue — registration complete",
       "Billing pre-check — eligibility verified",
@@ -341,6 +358,9 @@ export function triggersFor(session: IntakeSession): string[] {
     const out = ["Rooming queue — pending-confirmation record confirmed"];
     if (session.clinical?.redFlag) {
       out.push("Clinical queue — red-flag answers flagged for human review");
+    }
+    if (screenerAtOrAboveCutoff(session)) {
+      out.push("Clinical queue — screener at or above cutoff escalated for human review");
     }
     out.push("Clinical prep — structured record written");
     return out;
@@ -395,6 +415,7 @@ export function emptySession(partial: Partial<IntakeSession> & Pick<IntakeSessio
   return {
     patientId: `PT-${partial.id.replace(/\D/g, "").padStart(5, "0")}`,
     channel: "web",
+    voiceOnly: false,
     locale: "en",
     status: "in_progress",
     stepId: "",
@@ -443,6 +464,95 @@ export function createFreshSession(
       createdAt: nowIso,
       updatedAt: nowIso,
       audit,
+    });
+  }
+
+  if (scenario === "voice-call") {
+    return emptySession({
+      id,
+      patientName: "Maria Garcia",
+      channel: "phone",
+      voiceOnly: true,
+      scenario,
+      locale: "en",
+      stepId: "language",
+      consents: initialConsents("en"),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      audit: [
+        ...audit,
+        {
+          id: uid("A"),
+          at: nowIso,
+          sessionId: id,
+          type: "session",
+          actor: "IntakeMe entry",
+          detail: "Voice-only phone call channel — every question renders as conversational voice (100% voice, 10 : 0 : 0 : 0)",
+        },
+      ],
+    });
+  }
+
+  if (scenario === "card-upload") {
+    const pre: Array<[string, string]> = [
+      ["language", "en"],
+      ["legalName", "Maria Garcia"],
+      ["dob", "1987-04-12"],
+      ["address", "1420 SW 8th St, Apt 4, Miami, FL 33135"],
+      ["phone", "(305) 555-0148"],
+      ["payer", "aetna"],
+      ["subscriberSame", "same"],
+    ];
+    const answers: Record<string, AnswerRecord> = {};
+    const order: string[] = [];
+    const transcript: TranscriptEntry[] = [];
+    const baseMs = new Date(nowIso).getTime();
+    pre.forEach(([stepId, value], i) => {
+      const step = getStep(stepId);
+      if (!step) return;
+      const key = step.fieldKey ?? step.id;
+      const at = new Date(baseMs + i * 15000).toISOString();
+      answers[key] = {
+        key,
+        value,
+        display: answerDisplay(step, value, "en"),
+        track: step.track,
+        verify: "V0",
+        locale: "en",
+        source: "patient",
+        at,
+      };
+      order.push(key);
+      transcript.push(
+        { id: uid("T"), at, role: "ai", text: step.prompt.en, locale: "en" },
+        { id: uid("T"), at, role: "patient", text: answerDisplay(step, value, "en"), locale: "en" }
+      );
+    });
+    return emptySession({
+      id,
+      patientName: "Maria Garcia",
+      channel: "web",
+      scenario,
+      locale: "en",
+      stepId: "memberId",
+      answers,
+      order,
+      transcript,
+      consents: initialConsents("en"),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      audit: [
+        ...audit,
+        {
+          id: uid("A"),
+          at: nowIso,
+          sessionId: id,
+          type: "session",
+          actor: "IntakeMe entry",
+          detail:
+            "Resumed at picture step · member ID with insurance card front/back photo upload and on-session extraction",
+        },
+      ],
     });
   }
 

@@ -135,6 +135,7 @@ function ConsentBody({
                 {(["en", "es"] as Locale[]).map((loc) => (
                   <button
                     key={loc}
+                    data-demo={`consent.locale.${loc}`}
                     onClick={() => setPatientLocale(session.id, loc)}
                     disabled={locked}
                     className={cx(
@@ -150,7 +151,7 @@ function ConsentBody({
               </div>
             </div>
           </div>
-          <div className="px-5 py-4">
+          <div className="px-5 py-4" data-demo="consent.gateBanner">
             {session.gate === "G0" ? (
               <Banner tone="good" icon={<ShieldCheck className="h-4 w-4" />}>
                 <strong className="font-semibold">
@@ -167,8 +168,8 @@ function ConsentBody({
                   {t("Gate G1 is closed: interpreter or accessible format requested.", "La compuerta G1 está cerrada: se pidió intérprete o formato accesible.")}
                 </strong>{" "}
                 {t(
-                  "All tracks are capped at A0. Nothing is written back or triggered; the session keeps its context in the interpreter queue.",
-                  "Todas las vías están limitadas a A0. No se escribe ni se dispara nada; la sesión conserva su contexto en la cola de intérpretes."
+                  "All tracks are capped at A1. Nothing is written back or triggered; the session keeps its context in the interpreter queue.",
+                  "Todas las vías están limitadas a A1. No se escribe ni se dispara nada; la sesión conserva su contexto en la cola de intérpretes."
                 )}
               </Banner>
             ) : declinedRequired.length > 0 ? (
@@ -214,6 +215,7 @@ function ConsentBody({
             return (
               <div
                 key={def.id}
+                data-demo={`consent.card.${def.id}`}
                 className={cx(
                   "card p-5 transition-colors",
                   decision === "signed"
@@ -304,6 +306,7 @@ function ConsentBody({
                       <>
                         <button
                           disabled={locked || staged}
+                          data-demo={`consent.${def.id}.sign`}
                           onClick={() =>
                             setConsentDecision(
                               session.id,
@@ -324,6 +327,7 @@ function ConsentBody({
                         </button>
                         <button
                           disabled={locked || staged}
+                          data-demo={`consent.${def.id}.decline`}
                           onClick={() =>
                             setConsentDecision(
                               session.id,
@@ -355,6 +359,7 @@ function ConsentBody({
           <label className="flex cursor-pointer items-start gap-3">
             <input
               type="checkbox"
+              data-demo="consent.interpreter"
               className="mt-0.5 h-4 w-4 accent-brand-600"
               checked={!!session.flags.interpreterNeeded}
               disabled={locked || staged}
@@ -417,7 +422,7 @@ function ConsentBody({
               </div>
             </div>
           ) : staged ? (
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4" data-demo="consent.staged">
               <div>
                 <div className="text-[14.5px] font-semibold text-ink">
                   {t("Consent record staged — awaiting compliance/front-desk confirmation", "Registro de consentimiento preparado: esperando confirmación de cumplimiento/recepción")}
@@ -426,7 +431,7 @@ function ConsentBody({
                   {session.writeBack?.auditId} · {t("nothing is committed to the EHR until a staff member confirms.", "nada se confirma en el expediente hasta que un miembro del personal lo confirme.")}
                 </p>
               </div>
-              <button className="btn-primary" onClick={onAgent}>
+              <button className="btn-primary" data-demo="consent.openAgent" onClick={onAgent}>
                 <UserRound className="h-4 w-4" /> {t("Open Agent workspace to confirm", "Abrir espacio del agente para confirmar")}
               </button>
             </div>
@@ -450,6 +455,7 @@ function ConsentBody({
               </div>
               <button
                 className={session.gate === "G0" ? "btn-primary" : "btn-secondary"}
+                data-demo="consent.submit"
                 onClick={() => submitConsentRecord(session.id)}
               >
                 {session.gate === "G0"

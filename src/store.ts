@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import type {
   AuditEvent,
+  CardField,
+  CardSide,
   ConsentId,
   ConsentRecord,
   ExceptionItem,
@@ -9,6 +11,7 @@ import type {
   Gate,
   IntakeSession,
   Locale,
+  Modality,
   QualitySuggestion,
   Scenario,
   ScreenId,
@@ -30,8 +33,10 @@ import {
   answerList,
   answerValue,
   getStep,
+  isMinorDob,
   isValidMemberIdFormat,
   nextStepId,
+  optionLabel,
 } from "./flows";
 import {
   buildClinicalRecord,
@@ -81,6 +86,30 @@ function cloneSession(s: IntakeSession): IntakeSession {
       ? { ...s.clinical, items: s.clinical.items.map((it) => ({ ...it })) }
       : undefined,
     onFile: s.onFile ? { ...s.onFile } : undefined,
+    insuranceCard: s.insuranceCard
+      ? {
+          ...s.insuranceCard,
+          front: s.insuranceCard.front
+            ? {
+                ...s.insuranceCard.front,
+                fields: s.insuranceCard.front.fields.map((f) => ({
+                  ...f,
+                  label: { ...f.label },
+                })),
+              }
+            : undefined,
+          back: s.insuranceCard.back
+            ? {
+                ...s.insuranceCard.back,
+                fields: s.insuranceCard.back.fields.map((f) => ({
+                  ...f,
+                  label: { ...f.label },
+                })),
+              }
+            : undefined,
+          checks: s.insuranceCard.checks?.map((c) => ({ ...c })),
+        }
+      : undefined,
   };
 }
 
@@ -160,7 +189,7 @@ function syncConsentGate(
       const r = withException(s, exList, owners, "LANG-INTERPRETER", counter, {
         at: now,
         detail:
-          "Interpreter or accessible format requested in the consent center. Gate G1 caps the session at A0; context kept with the interpreter queue.",
+          "Interpreter or accessible format requested in the consent center. Gate G1 caps the session at A1; context kept with the interpreter queue.",
       });
       exList = r.list;
       if (r.created) {
@@ -179,7 +208,7 @@ function syncConsentGate(
       ).map((d) => d.title.en);
       const r = withException(s, exList, owners, "CONSENT-DECLINED", counter, {
         at: now,
-        detail: `Required consent declined: ${declined.join(", ")}. Gate G1 caps all tracks at A0; nothing is written back or triggered.`,
+        detail: `Required consent declined: ${declined.join(", ")}. Gate G1 caps all tracks at A1; nothing is written back or triggered.`,
       });
       exList = r.list;
       if (r.created) {
@@ -215,7 +244,7 @@ function syncConsentGate(
       "gate",
       "IntakeMe gate",
       res.gate === "G1"
-        ? `Gate G1 closed (${res.reason}) — all tracks capped at A0; write-back and triggers blocked`
+        ? `Gate G1 closed (${res.reason}) — all tracks capped at A1; write-back and triggers blocked`
         : "Gate G0 open — required consents satisfied; language and access needs met",
       now
     );
@@ -236,7 +265,7 @@ export interface AppState {
   consentRules: Record<ConsentId, boolean>;
   exceptionOwners: Record<ExceptionReason, string>;
   identityThreshold: number;
-  modalityOverrides: Record<string, "form" | "conversation">;
+  modalityOverrides: Record<string, Modality>;
   activePatientSessionId: string;
   activePatientScenario: FlowScenario;
   activeAgentSessionId: string;
@@ -266,6 +295,12 @@ export interface AppState {
   submitPatientReview: (sessionId: string) => void;
   continueStep: (sessionId: string) => void;
   setPatientLocale: (sessionId: string, locale: Locale) => void;
+  setVoiceOnly: (sessionId: string, on: boolean) => void;
+  captureInsuranceCard: (
+    sessionId: string,
+    side: CardSide,
+    capture: { fileName: string; source: "upload" | "sample"; fields: CardField[] }
+  ) => void;
   togglePause: (sessionId: string) => void;
   setConsentDecision: (
     sessionId: string,
@@ -289,7 +324,7 @@ export interface AppState {
   setConsentRuleRequired: (consentId: ConsentId, required: boolean) => void;
   setIdentityThreshold: (n: number) => void;
   toggleFieldCustom: (rowId: string) => void;
-  setModalityOverride: (stepId: string, modality: "form" | "conversation" | null) => void;
+  setModalityOverride: (stepId: string, modality: Modality | null) => void;
   validateSuggestion: (id: string) => void;
   applySuggestion: (id: string) => void;
   dismissSuggestion: (id: string) => void;
@@ -309,7 +344,7 @@ function initialState() {
     consentRules: { ...DEFAULT_CONSENT_RULES },
     exceptionOwners: owners,
     identityThreshold: 2,
-    modalityOverrides: {} as Record<string, "form" | "conversation">,
+    modalityOverrides: {} as Record<string, Modality>,
     activePatientSessionId: DEMO_IDS["new-patient"],
     activePatientScenario: "new-patient" as FlowScenario,
     activeAgentSessionId: "S-2041",
@@ -370,7 +405,7 @@ export const useApp = create<AppState>()((set, get) => ({
     const now = new Date().toISOString();
     const oldLocale = s.locale;
     const isLanguage = stepId === "language" || stepId === "preopLanguage";
-    const isOtherLanguage = stepId === "preopLanguage" && value === "other";
+    const isOtherLanguage = isLanguage && value === "other";
     const key = step.fieldKey ?? step.id;
 
     const newLocale: Locale =
@@ -402,6 +437,8 @@ export const useApp = create<AppState>()((set, get) => ({
       locale: answerLocale,
     });
 
+    const cardCapture =
+      stepId === "memberId" && s.insuranceCard?.front ? ("insurance-card" as const) : undefined;
     s.answers[key] = {
       key,
       value,
@@ -411,8 +448,31 @@ export const useApp = create<AppState>()((set, get) => ({
       locale: answerLocale,
       source: "patient",
       at: now,
+      ...(cardCapture ? { capture: cardCapture } : {}),
     };
     if (!s.order.includes(key)) s.order.push(key);
+    if (cardCapture && s.insuranceCard) {
+      const sides = [s.insuranceCard.front?.side, s.insuranceCard.back?.side]
+        .filter(Boolean)
+        .join(" + ");
+      const totalFields = (s.insuranceCard.front?.fields.length ?? 0) + (s.insuranceCard.back?.fields.length ?? 0);
+      pushAudit(
+        s,
+        "media",
+        "Insurance card media processor",
+        `Member ID ${display} confirmed from insurance card ${sides} photo${s.insuranceCard.back ? "s" : ""} · ${totalFields} fields extracted · attached to session as media evidence (V0 patient-confirmed)`,
+        now
+      );
+      pushTranscript(s, {
+        role: "system",
+        text: L(
+          s.locale,
+          `Captured ${display} from the insurance card ${sides} photo${s.insuranceCard.back ? "s" : ""} (${totalFields} fields read). The card image is kept as session media and is not written to the chart.`,
+          `Se capturó ${display} de las foto${s.insuranceCard.back ? "s" : ""} ${sides} de la tarjeta de seguro (${totalFields} campos leídos). La imagen de la tarjeta se guarda como medio de la sesión y no se escribe en el expediente.`
+        ),
+        locale: s.locale,
+      });
+    }
 
     if (isLanguage) {
       s.locale = newLocale;
@@ -462,16 +522,17 @@ export const useApp = create<AppState>()((set, get) => ({
       });
     }
 
-    // Pre-op / telehealth staged intake: language without a reviewed pack or interpreter need
+    // Language without a reviewed pack or interpreter need — all flows
     if (isOtherLanguage) {
       s.flags.interpreterNeeded = true;
       s.gate = "G1";
       s.gateReason = "language_unmet";
       s.status = "handoff";
       const counter = { n: state.counters.ex };
+      const stage = stepId === "language" ? "new-patient intake" : "pre-op intake";
       const r = withException(s, state.exceptions, state.exceptionOwners, "LANG-INTERPRETER", counter, {
         at: now,
-        detail: `Patient selected a language without a reviewed pack / requested an interpreter during pre-op intake (${s.id}). Automated questioning stopped; full context kept with the interpreter queue.`,
+        detail: `Patient selected a language without a reviewed pack / requested an interpreter during ${stage} (${s.id}). Automated questioning stopped; full context kept with the interpreter queue.`,
         language: s.locale,
       });
       pushAudit(
@@ -731,7 +792,13 @@ export const useApp = create<AppState>()((set, get) => ({
     const s = cloneSession(raw);
     if (s.stepId !== "consents" || s.status === "written") return;
     const now = new Date().toISOString();
-    const signer = s.answers.legalName?.display || s.patientName;
+    const minor = isMinorDob(answerValue(s, "dob"));
+    const caregiver = s.answers.caregiverName?.display;
+    const patientLegalName = s.answers.legalName?.display || s.patientName;
+    const signer =
+      minor && caregiver
+        ? `${caregiver} · parent/guardian for ${patientLegalName}`
+        : patientLegalName;
 
     s.consents = CONSENT_DEFS.map((def) => {
       const decision = decisions[def.id] ?? "pending";
@@ -804,7 +871,7 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "gate",
         "IntakeMe gate",
-        `Gate G1 closed (language_unmet) — all tracks capped at A0; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        `Gate G1 closed (language_unmet) — all tracks capped at A1; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
         now
       );
       pushAudit(
@@ -924,7 +991,7 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "gate",
         "IntakeMe gate",
-        `Gate G1 closed (language_unmet) — all tracks capped at A0; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        `Gate G1 closed (language_unmet) — all tracks capped at A1; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
         now
       );
       if (r.created) {
@@ -1024,7 +1091,7 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "gate",
         "IntakeMe gate",
-        `Gate G1 closed (language_unmet) — all tracks capped at A0; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
+        `Gate G1 closed (language_unmet) — all tracks capped at A1; routed to interpreter services${r.created ? ` · exception ${r.ex.id}` : ""}`,
         now
       );
       if (r.created) {
@@ -1208,7 +1275,7 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "session",
         "IntakeMe session engine",
-        `Pre-op intake submitted as pending-confirmation record · ${record.items.length} items · T3 / V0 / A0 — nurse review and clinician confirmation required`,
+        `Pre-op intake submitted as pending-confirmation record · ${record.items.length} items · T3 / V0 / A1 — nurse review and clinician confirmation required`,
         now
       );
       pushAudit(
@@ -1243,7 +1310,7 @@ export const useApp = create<AppState>()((set, get) => ({
         s,
         "session",
         "IntakeMe session engine",
-        `Clinical intake submitted as pending-confirmation record · ${clinical.items.length} items · T2 / V0 / A0 — not a clinical fact`,
+        `Clinical intake submitted as pending-confirmation record · ${clinical.items.length} items · T2 / V0 / A1 — not a clinical fact`,
         now
       );
       if (clinical.redFlag) {
@@ -1279,7 +1346,7 @@ export const useApp = create<AppState>()((set, get) => ({
       s,
       "writeback",
       "IntakeMe session engine",
-      `${s.scenario === "new-patient" ? "Registration" : "Visit-specific update"} submitted — ${wb.fields.length} fields staged for front-desk confirmation · audit ${wbId}`,
+      `${s.scenario === "new-patient" || s.scenario === "voice-call" || s.scenario === "card-upload" ? "Registration" : "Visit-specific update"} submitted — ${wb.fields.length} fields staged for front-desk confirmation · audit ${wbId}`,
       now
     );
     pushTranscript(s, {
@@ -1339,6 +1406,113 @@ export const useApp = create<AppState>()((set, get) => ({
       pushAudit(s, "session", "Patient", "Started clinical pre-visit intake", now);
     }
     s.updatedAt = now;
+    set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
+  },
+
+  setVoiceOnly: (sessionId, on) => {
+    const state = get();
+    const raw = state.sessions.find((s) => s.id === sessionId);
+    if (!raw || raw.voiceOnly === on || raw.status === "written") return;
+    const s = cloneSession(raw);
+    s.voiceOnly = on;
+    const now = new Date().toISOString();
+    s.updatedAt = now;
+    pushAudit(
+      s,
+      "session",
+      "IntakeMe session engine",
+      on
+        ? "Interaction channel changed to voice-only — every remaining question uses conversational voice regardless of question type (100% voice, 10 : 0 : 0 : 0)"
+        : "Interaction channel changed back to multi-modal — conversational text, voice, form and picture mix applies again",
+      now
+    );
+    pushTranscript(s, {
+      role: "system",
+      text: on
+        ? L(s.locale, "Voice-only channel active. All questions are spoken.", "Canal solo de voz activo. Todas las preguntas se leen en voz alta.")
+        : L(s.locale, "Multi-modal channel active again.", "Canal multimodal activo de nuevo."),
+      locale: s.locale,
+    });
+    set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
+  },
+
+  captureInsuranceCard: (sessionId, side, capture) => {
+    const state = get();
+    const raw = state.sessions.find((s) => s.id === sessionId);
+    if (!raw || raw.status === "written") return;
+    const s = cloneSession(raw);
+    const now = new Date().toISOString();
+    const prev = s.insuranceCard ?? {};
+    const captureRec = {
+      side,
+      fileName: capture.fileName,
+      source: capture.source,
+      capturedAt: now,
+      fields: capture.fields.map((f) => ({ ...f, label: { ...f.label } })),
+    };
+    const nextCard = { ...prev, [side]: captureRec };
+    const front = side === "front" ? captureRec : nextCard.front;
+    const back = side === "back" ? captureRec : nextCard.back;
+    if (front) {
+      const memberField = front.fields.find((f) => f.key === "memberId");
+      const payerField = front.fields.find((f) => f.key === "payer");
+      const nameField = front.fields.find((f) => f.key === "memberName");
+      if (memberField) nextCard.memberId = memberField.value;
+      const payerId = String(s.answers.payer?.value ?? "");
+      const payerStep = getStep("payer");
+      const payerLabel = payerId && payerStep ? optionLabel(payerStep, payerId, s.locale) : payerId;
+      const checks = [
+        {
+          label: L(s.locale, "Payer matches your answer", "El pagador coincide con su respuesta"),
+          ok: Boolean(
+            payerField &&
+              payerLabel &&
+              payerField.value.trim().toLowerCase() === payerLabel.trim().toLowerCase()
+          ),
+        },
+        {
+          label: L(s.locale, "Name matches this session", "El nombre coincide con esta sesión"),
+          ok: Boolean(
+            nameField &&
+              nameField.value.trim().toLowerCase() === s.patientName.trim().toLowerCase()
+          ),
+        },
+        {
+          label: L(s.locale, "Member ID format valid", "Formato de member ID válido"),
+          ok: Boolean(memberField && isValidMemberIdFormat(memberField.value)),
+        },
+      ];
+      nextCard.checks = checks;
+    }
+    s.insuranceCard = nextCard;
+    s.updatedAt = now;
+    const confidences = captureRec.fields.map((f) => f.confidence);
+    const avg = confidences.length
+      ? Math.round(confidences.reduce((a, b) => a + b, 0) / confidences.length)
+      : 0;
+    pushAudit(
+      s,
+      "media",
+      "Insurance card media processor",
+      `Insurance card ${side} photo received (${capture.source === "sample" ? "sample photo" : capture.fileName}) · processed on-session · ${captureRec.fields.length} fields extracted · average confidence ${avg}% · media attached; extracted values await patient confirmation`,
+      now
+    );
+    pushTranscript(s, {
+      role: "system",
+      text:
+        side === "front"
+          ? L(
+              s.locale,
+              `Insurance card front photo processed. Read ${captureRec.fields.length} fields, including member ID ${nextCard.memberId ?? "—"}. Confirm or edit the member ID below.`,
+              `Foto del frente de la tarjeta procesada. Se leyeron ${captureRec.fields.length} campos, incluido el member ID ${nextCard.memberId ?? "—"}. Confirme o edite el member ID abajo.`
+            )
+          : L(
+              s.locale,
+              `Insurance card back photo processed. Read ${captureRec.fields.length} fields for claims and pharmacy routing.`,
+              `Foto del reverso de la tarjeta procesada. Se leyeron ${captureRec.fields.length} campos para reclamaciones y farmacia.`
+            ),
+      locale: s.locale,
+    });
     set({ sessions: state.sessions.map((x) => (x.id === sessionId ? s : x)) });
   },
 
@@ -1941,6 +2115,8 @@ export const useApp = create<AppState>()((set, get) => ({
     if (raw.scenario === "consent" && raw.writeBack?.status !== "staged") return;
     if (
       raw.scenario === "new-patient" ||
+      raw.scenario === "voice-call" ||
+      raw.scenario === "card-upload" ||
       raw.scenario === "established" ||
       raw.scenario === "preop"
     ) {

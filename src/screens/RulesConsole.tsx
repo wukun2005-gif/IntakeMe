@@ -83,7 +83,7 @@ export default function RulesConsole() {
               only when a stamp is written. Enforced by one pure function across every screen.
             </p>
           </div>
-          <Chip className="bg-rose-50 text-rose-700 ring-rose-200">G1 overrides: all tracks → A0</Chip>
+          <Chip className="bg-rose-50 text-rose-700 ring-rose-200">G1 overrides: all tracks → A1</Chip>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse">
@@ -128,7 +128,7 @@ export default function RulesConsole() {
             </tbody>
           </table>
         </div>
-        <div className="grid gap-2 border-t border-line bg-soft/30 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2 border-t border-line bg-soft/30 px-5 py-4 sm:grid-cols-2 lg:grid-cols-3">
           {ACTION_LEVELS.map((a) => (
             <div key={a.id} className="flex items-start gap-2">
               <span className={cx("chip shrink-0 ring-1 ring-inset", ACTION_STYLES[a.id])}>{a.id}</span>
@@ -140,8 +140,9 @@ export default function RulesConsole() {
         </div>
         <div className="border-t border-line px-5 py-3 text-[11.5px] leading-relaxed text-muted">
           <strong className="font-semibold text-ink">Gate G1:</strong> a required consent is missing or withdrawn, or the
-          language/accessibility need is not met. Every track is capped at A0 — capture, explain and route only; A1 checks,
-          write-back and downstream triggers are blocked. The patient is never left in silence or given a guess.
+          language/accessibility need is not met. Every track is capped at A1 — capture, explain and route only; A2 checks
+          and staging, A3 write-back and downstream triggers are blocked. The patient is never left in silence or given a
+          guess.
         </div>
       </Card>
 
@@ -270,10 +271,10 @@ export default function RulesConsole() {
               <div className="flex items-center gap-2 text-[12.5px] font-semibold text-ink">
                 <Lock className="h-3.5 w-3.5 text-faint" /> A3-auto for low-risk T1 fields
               </div>
-              <Chip className="bg-slate-100 text-slate-600 ring-slate-200">Locked at v0.1</Chip>
+              <Chip className="bg-slate-100 text-slate-600 ring-slate-200">Locked at v0.3</Chip>
             </div>
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">
-              At v0.1 no track has an auto-commit level. After the POC write-back audit passes and the customer signs
+              At v0.3 no track has an auto-commit level. After the POC write-back audit passes and the customer signs
               off the field list, low-risk administrative fields that reach V2 may move from A2 to A3-auto with an audit
               ID and exception queue. Clinical, consent and exception fields never auto-commit.
             </p>

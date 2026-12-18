@@ -8,7 +8,7 @@
 |---|---|---|
 | [市场调研报告（中文版）](research-report-cn.md) | 中文 | Talkdesk 进入 patient intake 方向的市场调研、竞品分析与投资范围决策；含结论追溯矩阵与商业价值模型。 |
 | [Market Research Report (English)](research-report-en.md) | English | Full English version of the research report. |
-| [产品设计文档 PDD v0.3](pdd-intake-me.md) | English | Unified, verified intake sessions for ambulatory access centers — 产品设计方案。 |
+| [产品设计文档 PDD v0.4](pdd-intake-me.md) | English | Unified, verified intake sessions for ambulatory access centers — 产品设计方案。 |
 
 ## 原始 Word 文件 · Download .docx
 
@@ -16,4 +16,4 @@
 
 - [市场调研报告 · 中文（.docx）](downloads/IntakeMe-research-report-CN.docx)
 - [Market Research Report · EN（.docx）](downloads/IntakeMe-research-report-EN.docx)
-- [PDD IntakeMe v0.3（.docx）](downloads/PDD-IntakeMe-v0.3.docx)
+- [PDD IntakeMe v0.4（.docx）](downloads/PDD-IntakeMe-v0.4.docx)

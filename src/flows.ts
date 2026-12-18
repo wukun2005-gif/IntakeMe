@@ -3,6 +3,7 @@ import type {
   FlowScenario,
   IntakeSession,
   Locale,
+  Modality,
   OnFileRecord,
   Track,
 } from "./types";
@@ -35,7 +36,7 @@ export interface FlowStep {
   placeholder?: Bib;
   options?: StepOption[];
   /** Default presentation; staff can override in the Intake builder. */
-  modality: "form" | "conversation";
+  modality: Modality;
   toggleable?: boolean;
   bank?: boolean;
   sample?: Bib;
@@ -131,6 +132,24 @@ function validateRequiredText(min: number, en: string, es: string) {
     raw.trim().length < min ? (locale === "es" ? es : en) : null;
 }
 
+/** Derived from the answer to date of birth: under 18 triggers caregiver authority fields. */
+export function isMinorDob(dob: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) return false;
+  const d = new Date(dob.trim() + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+  return age < 18;
+}
+
+/** Screener answers at or above the escalation cutoff (single-item check: more than half the days). */
+export function screenerAtOrAboveCutoff(session: IntakeSession): boolean {
+  const v = answerValue(session, "screener");
+  return v === "more_than_half" || v === "nearly_every_day";
+}
+
 /* ------------------------------ step library ------------------------------ */
 
 const ALL_STEP_LIST: FlowStep[] = [
@@ -144,14 +163,22 @@ const ALL_STEP_LIST: FlowStep[] = [
       es: "Bienvenido al centro de acceso. ¿En qué idioma desea continuar?",
     },
     helper: {
-      en: "The rest of your intake switches immediately — nothing you already answered is lost.",
-      es: "El resto de su admisión cambia de inmediato; no se pierde nada de lo que ya respondió.",
+      en: "The rest of your intake switches immediately — nothing you already answered is lost. If your language isn't listed, we route you to the interpreter queue with your context intact.",
+      es: "El resto de su admisión cambia de inmediato; no se pierde nada de lo que ya respondió. Si su idioma no está en la lista, lo enviamos a la cola de intérpretes con su contexto.",
     },
     options: [
       { value: "en", label: { en: "English", es: "English" } },
       { value: "es", label: { en: "Español", es: "Español" } },
+      {
+        value: "other",
+        label: {
+          en: "Another language — I need an interpreter",
+          es: "Otro idioma — necesito un intérprete",
+        },
+      },
     ],
-    modality: "form",
+    modality: "voice",
+    sample: { en: "en", es: "es" },
     bank: false,
     section: "Session",
   },
@@ -162,7 +189,7 @@ const ALL_STEP_LIST: FlowStep[] = [
     kind: "text",
     prompt: { en: "What is your full legal name?", es: "¿Cuál es su nombre legal completo?" },
     placeholder: { en: "e.g. Maria Elena Garcia", es: "ej. María Elena García" },
-    modality: "form",
+    modality: "voice",
     toggleable: true,
     bank: true,
     section: "Identity & contact",
@@ -179,11 +206,91 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "We use it with your name to match you to the right patient record — never to guess.",
       es: "La usamos junto con su nombre para encontrar su expediente correcto, nunca para adivinar.",
     },
-    modality: "form",
+    modality: "chat",
     bank: true,
     section: "Identity & contact",
     sample: { en: "1987-04-12", es: "1987-04-12" },
     validate: validateDob,
+  },
+  {
+    id: "caregiverName",
+    track: "T1",
+    fieldKey: "caregiverName",
+    kind: "text",
+    prompt: {
+      en: "Because the patient is under 18, who is the parent or legal guardian completing this intake?",
+      es: "Como el paciente es menor de 18 años, ¿quién es el padre, la madre o el tutor legal que completa esta admisión?",
+    },
+    helper: {
+      en: "The date of birth entered is for a minor, so the next questions capture caregiver authority before consents.",
+      es: "La fecha de nacimiento corresponde a un menor, así que las siguientes preguntas capturan la autoridad del cuidador antes de los consentimientos.",
+    },
+    placeholder: { en: "e.g. Ana Garcia", es: "ej. Ana García" },
+    modality: "chat",
+    toggleable: true,
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "Ana Garcia", es: "Ana García" },
+    validate: validateName,
+    when: (s) => isMinorDob(answerValue(s, "dob")),
+  },
+  {
+    id: "caregiverRelation",
+    track: "T1",
+    fieldKey: "caregiverRelation",
+    kind: "single",
+    prompt: {
+      en: "What is the caregiver's relationship to the patient?",
+      es: "¿Cuál es la relación del cuidador con el paciente?",
+    },
+    options: [
+      { value: "parent", label: { en: "Parent", es: "Padre o madre" } },
+      { value: "legal_guardian", label: { en: "Legal guardian", es: "Tutor legal" } },
+      {
+        value: "authorized_caregiver",
+        label: { en: "Other authorized caregiver", es: "Otro cuidador autorizado" },
+      },
+    ],
+    modality: "form",
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "parent", es: "parent" },
+    when: (s) => isMinorDob(answerValue(s, "dob")),
+  },
+  {
+    id: "caregiverAuthority",
+    track: "T1",
+    fieldKey: "caregiverAuthority",
+    kind: "single",
+    prompt: {
+      en: "What authority does the caregiver have for this visit?",
+      es: "¿Qué autoridad tiene el cuidador para esta visita?",
+    },
+    helper: {
+      en: "Minor status selects the caregiver-authority branch; consents and visit information route to the person with authority.",
+      es: "La condición de menor selecciona la rama de autoridad del cuidador; los consentimientos y la información de la visita se dirigen a la persona con autoridad.",
+    },
+    options: [
+      {
+        value: "parent_guardian",
+        label: {
+          en: "Parent or legal guardian — can sign consents and receive visit information",
+          es: "Padre, madre o tutor legal — puede firmar consentimientos y recibir información de la visita",
+        },
+      },
+      {
+        value: "authorized",
+        label: {
+          en: "Authorized caregiver — guardian confirmation still needed",
+          es: "Cuidador autorizado — aún se necesita confirmación del tutor",
+        },
+      },
+    ],
+    modality: "chat",
+    bank: true,
+    section: "Identity & contact",
+    sample: { en: "parent_guardian", es: "parent_guardian" },
+    when: (s) => isMinorDob(answerValue(s, "dob")),
   },
   {
     id: "address",
@@ -199,7 +306,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "e.g. 1420 SW 8th St, Apt 4, Miami, FL 33135",
       es: "ej. 1420 SW 8th St, Apt 4, Miami, FL 33135",
     },
-    modality: "form",
+    modality: "voice",
     toggleable: true,
     bank: true,
     section: "Identity & contact",
@@ -219,7 +326,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       es: "¿Cuál es el mejor número de teléfono para comunicarnos con usted?",
     },
     placeholder: { en: "(305) 555-0148", es: "(305) 555-0148" },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Identity & contact",
@@ -249,6 +356,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       },
     ],
     modality: "form",
+    sample: { en: "aetna", es: "aetna" },
     toggleable: true,
     bank: true,
     section: "Insurance",
@@ -256,6 +364,94 @@ const ALL_STEP_LIST: FlowStep[] = [
       s.scenario === "established"
         ? answerValue(s, "confirm.insurance") === "change"
         : true,
+  },
+  {
+    id: "subscriberSame",
+    track: "T1",
+    fieldKey: "subscriberSame",
+    kind: "single",
+    prompt: {
+      en: "Is the policyholder the same person as the patient?",
+      es: "¿El titular de la póliza es la misma persona que el paciente?",
+    },
+    helper: {
+      en: "Insurance type selects the subscriber branch. If someone else holds the plan (for example a parent or spouse), the next questions capture their name, date of birth and relationship.",
+      es: "El tipo de seguro selecciona la rama del titular. Si otra persona tiene el plan (por ejemplo, un padre o cónyuge), las siguientes preguntas capturan su nombre, fecha de nacimiento y relación.",
+    },
+    options: [
+      {
+        value: "same",
+        label: { en: "Yes — I am the policyholder", es: "Sí — yo soy el titular de la póliza" },
+      },
+      {
+        value: "different",
+        label: {
+          en: "No — someone else is the policyholder (I am a dependent)",
+          es: "No — otra persona es el titular (soy dependiente)",
+        },
+      },
+    ],
+    modality: "voice",
+    bank: true,
+    section: "Insurance",
+    sample: { en: "same", es: "same" },
+    when: (s) => answerValue(s, "payer") !== "selfpay",
+  },
+  {
+    id: "subscriberName",
+    track: "T1",
+    fieldKey: "subscriberName",
+    kind: "text",
+    prompt: {
+      en: "What is the policyholder's full legal name?",
+      es: "¿Cuál es el nombre legal completo del titular de la póliza?",
+    },
+    placeholder: { en: "e.g. Carlos Garcia", es: "ej. Carlos García" },
+    modality: "chat",
+    toggleable: true,
+    bank: true,
+    section: "Insurance",
+    sample: { en: "Carlos Garcia", es: "Carlos García" },
+    validate: validateName,
+    when: (s) => answerValue(s, "subscriberSame") === "different",
+  },
+  {
+    id: "subscriberDob",
+    track: "T1",
+    fieldKey: "subscriberDob",
+    kind: "date",
+    prompt: {
+      en: "What is the policyholder's date of birth?",
+      es: "¿Cuál es la fecha de nacimiento del titular de la póliza?",
+    },
+    placeholder: { en: "YYYY-MM-DD", es: "AAAA-MM-DD" },
+    modality: "voice",
+    bank: true,
+    section: "Insurance",
+    sample: { en: "1979-08-22", es: "1979-08-22" },
+    validate: validateDob,
+    when: (s) => answerValue(s, "subscriberSame") === "different",
+  },
+  {
+    id: "subscriberRelation",
+    track: "T1",
+    fieldKey: "subscriberRelation",
+    kind: "single",
+    prompt: {
+      en: "How is the patient related to the policyholder?",
+      es: "¿Cómo se relaciona el paciente con el titular de la póliza?",
+    },
+    options: [
+      { value: "spouse", label: { en: "Spouse or partner", es: "Cónyuge o pareja" } },
+      { value: "child", label: { en: "Child", es: "Hijo o hija" } },
+      { value: "parent", label: { en: "Parent", es: "Padre o madre" } },
+      { value: "other", label: { en: "Other dependent", es: "Otro dependiente" } },
+    ],
+    modality: "form",
+    bank: true,
+    section: "Insurance",
+    sample: { en: "spouse", es: "spouse" },
+    when: (s) => answerValue(s, "subscriberSame") === "different",
   },
   {
     id: "memberId",
@@ -271,7 +467,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       es: "Está en el frente de su tarjeta de seguro. Con un member ID válido podemos verificar su cobertura mientras hablamos.",
     },
     placeholder: { en: "e.g. AET4820193", es: "ej. AET4820193" },
-    modality: "form",
+    modality: "picture",
     toggleable: true,
     bank: true,
     section: "Insurance",
@@ -373,7 +569,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       es: "Escriba el nombre y la dosis del otro medicamento, si la conoce.",
     },
     placeholder: { en: "e.g. Vitamin D 1000 IU", es: "ej. Vitamina D 1000 UI" },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Medications",
@@ -395,13 +591,13 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "Describe how you're feeling…",
       es: "Describa cómo se siente…",
     },
-    modality: "conversation",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Symptoms",
     sample: {
-      en: "I've had chest tightness when I climb stairs for two weeks, and sometimes it spreads to my left arm.",
-      es: "He tenido opresión en el pecho al subir escaleras durante dos semanas y a veces se me corre al brazo izquierdo.",
+      en: "I've had chest tightness when I climb stairs for two weeks, and sometimes it spreads to my right arm.",
+      es: "He tenido opresión en el pecho al subir escaleras durante dos semanas y a veces se me corre al brazo derecho.",
     },
     validate: validateRequiredText(
       4,
@@ -421,7 +617,8 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "weeks", label: { en: "1–2 weeks ago", es: "Hace 1–2 semanas" } },
       { value: "longer", label: { en: "More than 2 weeks ago", es: "Hace más de 2 semanas" } },
     ],
-    modality: "form",
+    modality: "voice",
+    sample: { en: "weeks", es: "weeks" },
     toggleable: true,
     bank: true,
     section: "Symptoms",
@@ -438,16 +635,17 @@ const ALL_STEP_LIST: FlowStep[] = [
     options: [
       { value: "chest", label: { en: "Stays in the chest", es: "Solo en el pecho" } },
       { value: "left_arm", label: { en: "Left arm", es: "Brazo izquierdo" } },
+      { value: "right_arm", label: { en: "Right arm", es: "Brazo derecho" } },
       { value: "jaw", label: { en: "Jaw or neck", es: "Mandíbula o cuello" } },
       { value: "back", label: { en: "Back", es: "Espalda" } },
       { value: "breathing", label: { en: "Shortness of breath", es: "Falta de aire" } },
       { value: "none", label: { en: "None of these", es: "Ninguno" } },
     ],
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Symptoms",
-    sample: { en: "left_arm", es: "left_arm" },
+    sample: { en: "right_arm", es: "right_arm" },
   },
   {
     id: "bodyMap",
@@ -462,7 +660,9 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "Optional — tap one or more areas, then continue.",
       es: "Opcional: toque una o más zonas y luego continúe.",
     },
-    modality: "form",
+    modality: "picture",
+    sample: { en: "chest,rightArm", es: "chest,rightArm" },
+    toggleable: true,
     bank: true,
     section: "Symptoms",
   },
@@ -495,13 +695,69 @@ const ALL_STEP_LIST: FlowStep[] = [
     kind: "text",
     prompt: { en: "Type the other allergy.", es: "Escriba la otra alergia." },
     placeholder: { en: "e.g. Shellfish", es: "ej. Mariscos" },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Allergies",
     sample: { en: "Shellfish", es: "Mariscos" },
     validate: validateRequiredText(2, "Please type the allergy.", "Escriba la alergia."),
     when: (s) => selectedAny(s, "allergies", ["other"]),
+  },
+  {
+    id: "screener",
+    track: "T2",
+    fieldKey: "screener",
+    kind: "single",
+    prompt: {
+      en: "Over the past 2 weeks, how often have you been bothered by little interest or pleasure in doing things?",
+      es: "Durante las últimas 2 semanas, ¿con qué frecuencia le han molestado el poco interés o placer en hacer las cosas?",
+    },
+    helper: {
+      en: "A short safety screener — not a diagnosis. Answers of “More than half the days” or “Nearly every day” meet the escalation cutoff and route to a care-team member before your visit.",
+      es: "Un breve cuestionario de seguridad, no un diagnóstico. Las respuestas «Más de la mitad de los días» o «Casi todos los días» alcanzan el umbral de escalamiento y se dirigen a un miembro del equipo de atención antes de su visita.",
+    },
+    options: [
+      { value: "not_at_all", label: { en: "Not at all", es: "Nada" } },
+      { value: "several_days", label: { en: "Several days", es: "Varios días" } },
+      {
+        value: "more_than_half",
+        label: { en: "More than half the days", es: "Más de la mitad de los días" },
+      },
+      { value: "nearly_every_day", label: { en: "Nearly every day", es: "Casi todos los días" } },
+    ],
+    modality: "voice",
+    toggleable: true,
+    bank: true,
+    section: "Screener",
+    sample: { en: "more_than_half", es: "more_than_half" },
+  },
+  {
+    id: "screenerEscalation",
+    track: "T2",
+    fieldKey: "screenerEscalation",
+    kind: "single",
+    prompt: {
+      en: "A care-team member will review this before your visit",
+      es: "Un miembro del equipo de atención revisará esto antes de su visita",
+    },
+    helper: {
+      en: "Your screener answer met the escalation cutoff. This is not a diagnosis or triage decision — a nurse or clinician reviews it before your visit. If this feels like an emergency, call 911 now.",
+      es: "Su respuesta al cuestionario alcanzó el umbral de escalamiento. Esto no es un diagnóstico ni una decisión de triaje: una enfermera o un clínico lo revisa antes de su visita. Si esto parece una emergencia, llame al 911 ahora.",
+    },
+    options: [
+      {
+        value: "understood",
+        label: {
+          en: "I understand — have the care team review this before my visit",
+          es: "Entiendo — que el equipo de atención lo revise antes de mi visita",
+        },
+      },
+    ],
+    modality: "voice",
+    bank: false,
+    section: "Screener",
+    sample: { en: "understood", es: "understood" },
+    when: (s) => screenerAtOrAboveCutoff(s),
   },
   {
     id: "clinicalReview",
@@ -524,7 +780,8 @@ const ALL_STEP_LIST: FlowStep[] = [
     kind: "confirm",
     onFileKey: "address",
     prompt: { en: "Is this still your home address?", es: "¿Sigue siendo esta su dirección de residencia?" },
-    modality: "form",
+    modality: "voice",
+    toggleable: true,
     bank: false,
     section: "On file",
   },
@@ -538,7 +795,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "Street, apartment, city, state and ZIP",
       es: "Calle, apartamento, ciudad, estado y código postal",
     },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Identity & contact",
@@ -559,7 +816,8 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "Is this still the best phone number for you?",
       es: "¿Sigue siendo este su mejor número de teléfono?",
     },
-    modality: "form",
+    modality: "chat",
+    toggleable: true,
     bank: false,
     section: "On file",
   },
@@ -570,7 +828,7 @@ const ALL_STEP_LIST: FlowStep[] = [
     kind: "text",
     prompt: { en: "What is your new phone number?", es: "¿Cuál es su nuevo número de teléfono?" },
     placeholder: { en: "(305) 555-0148", es: "(305) 555-0148" },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Identity & contact",
@@ -589,6 +847,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       es: "¿Sigue siendo esta su farmacia preferida?",
     },
     modality: "form",
+    toggleable: true,
     bank: false,
     section: "On file",
   },
@@ -605,7 +864,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "Pharmacy name and address",
       es: "Nombre y dirección de la farmacia",
     },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Identity & contact",
@@ -626,7 +885,8 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "Has your insurance plan changed since your last visit?",
       es: "¿Ha cambiado su plan de seguro desde su última visita?",
     },
-    modality: "form",
+    modality: "picture",
+    toggleable: true,
     bank: false,
     section: "On file",
   },
@@ -646,7 +906,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "symptom", label: { en: "A new symptom", es: "Un síntoma nuevo" } },
       { value: "other", label: { en: "Something else", es: "Otra cosa" } },
     ],
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Visit-specific",
@@ -659,7 +919,7 @@ const ALL_STEP_LIST: FlowStep[] = [
     kind: "text",
     prompt: { en: "Tell us the reason in a few words.", es: "Cuéntenos el motivo en pocas palabras." },
     placeholder: { en: "e.g. Dizziness when standing up", es: "ej. Mareo al ponerse de pie" },
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Visit-specific",
@@ -701,7 +961,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "e.g. Stopped lisinopril two weeks ago because of a cough.",
       es: "ej. Dejé el lisinopril hace dos semanas por la tos.",
     },
-    modality: "conversation",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Visit-specific",
@@ -725,7 +985,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "no", label: { en: "No", es: "No" } },
       { value: "yes", label: { en: "Yes", es: "Sí" } },
     ],
-    modality: "form",
+    modality: "voice",
     toggleable: true,
     bank: true,
     section: "Visit-specific",
@@ -744,7 +1004,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "e.g. New rash after penicillin last month",
       es: "ej. Sarpullido nuevo después de la penicilina el mes pasado",
     },
-    modality: "conversation",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Visit-specific",
@@ -769,7 +1029,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "no", label: { en: "No", es: "No" } },
       { value: "unsure", label: { en: "Not sure", es: "No estoy seguro/a" } },
     ],
-    modality: "form",
+    modality: "voice",
     toggleable: true,
     bank: true,
     section: "Care gaps",
@@ -822,7 +1082,8 @@ const ALL_STEP_LIST: FlowStep[] = [
         },
       },
     ],
-    modality: "form",
+    modality: "voice",
+    sample: { en: "en", es: "es" },
     bank: false,
     section: "Session",
   },
@@ -843,7 +1104,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "confirm", label: { en: "Yes, this is me", es: "Sí, soy yo" } },
       { value: "not_me", label: { en: "No — this isn't me", es: "No — no soy yo" } },
     ],
-    modality: "form",
+    modality: "voice",
     bank: false,
     section: "Identity",
     sample: { en: "confirm", es: "confirm" },
@@ -873,7 +1134,7 @@ const ALL_STEP_LIST: FlowStep[] = [
         },
       },
     ],
-    modality: "form",
+    modality: "voice",
     bank: true,
     section: "Visit type",
     sample: { en: "inperson", es: "inperson" },
@@ -895,7 +1156,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "e.g. Nothing has changed since my last visit.",
       es: "ej. Nada ha cambiado desde mi última visita.",
     },
-    modality: "conversation",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Changes since last visit",
@@ -930,7 +1191,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "levothyroxine", label: { en: "Levothyroxine 50 mcg", es: "Levotiroxina 50 mcg" } },
       { value: "none", label: { en: "None of these", es: "Ninguno de estos" } },
     ],
-    modality: "form",
+    modality: "picture",
     toggleable: true,
     bank: true,
     section: "Medications",
@@ -981,7 +1242,7 @@ const ALL_STEP_LIST: FlowStep[] = [
         },
       },
     ],
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Pre-op checklist",
@@ -1013,7 +1274,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "none", label: { en: "I don't have a ride yet", es: "Aún no tengo transporte" } },
       { value: "unsure", label: { en: "I'm not sure — please call me", es: "No estoy seguro — por favor llámenme" } },
     ],
-    modality: "form",
+    modality: "chat",
     bank: true,
     section: "Pre-op checklist",
     sample: { en: "family", es: "family" },
@@ -1036,7 +1297,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       en: "e.g. 1420 SW 8th St, Apt 4, Miami, FL 33135",
       es: "ej. 1420 SW 8th St, Apt 4, Miami, FL 33135",
     },
-    modality: "form",
+    modality: "voice",
     toggleable: true,
     bank: true,
     section: "Telehealth check-in",
@@ -1061,7 +1322,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "no", label: { en: "No — I need help with the technology", es: "No — necesito ayuda con la tecnología" } },
       { value: "unsure", label: { en: "Not sure", es: "No estoy seguro/a" } },
     ],
-    modality: "form",
+    modality: "chat",
     toggleable: true,
     bank: true,
     section: "Telehealth check-in",
@@ -1082,7 +1343,7 @@ const ALL_STEP_LIST: FlowStep[] = [
       { value: "no", label: { en: "No", es: "No" } },
       { value: "unsure", label: { en: "Not sure", es: "No estoy seguro/a" } },
     ],
-    modality: "form",
+    modality: "voice",
     toggleable: true,
     bank: true,
     section: "Telehealth check-in",
@@ -1130,7 +1391,13 @@ const ALL_STEP_LIST: FlowStep[] = [
 ];
 
 export const ALL_STEPS: Record<string, FlowStep> = Object.fromEntries(
-  ALL_STEP_LIST.map((s) => [s.id, s])
+  ALL_STEP_LIST.map((s) => [
+    s.id,
+    {
+      ...s,
+      toggleable: s.toggleable ?? !["intro", "info", "review", "consent"].includes(s.kind),
+    },
+  ])
 );
 
 export function getStep(id: string): FlowStep | undefined {
@@ -1142,9 +1409,16 @@ export const FLOW_ORDER: Record<FlowScenario, string[]> = {
     "language",
     "legalName",
     "dob",
+    "caregiverName",
+    "caregiverRelation",
+    "caregiverAuthority",
     "address",
     "phone",
     "payer",
+    "subscriberSame",
+    "subscriberName",
+    "subscriberDob",
+    "subscriberRelation",
     "memberId",
     "eligibility",
     "consents",
@@ -1160,6 +1434,8 @@ export const FLOW_ORDER: Record<FlowScenario, string[]> = {
     "bodyMap",
     "allergies",
     "allergyOther",
+    "screener",
+    "screenerEscalation",
     "clinicalReview",
   ],
   established: [
@@ -1182,6 +1458,20 @@ export const FLOW_ORDER: Record<FlowScenario, string[]> = {
     "careGap",
     "estReview",
   ],
+  "voice-call": [
+    "language",
+    "legalName",
+    "dob",
+    "address",
+    "phone",
+    "payer",
+    "subscriberSame",
+    "memberId",
+    "eligibility",
+    "consents",
+    "review",
+  ],
+  "card-upload": ["memberId", "eligibility", "consents", "review"],
   preop: [
     "preopIntro",
     "preopLanguage",
@@ -1329,6 +1619,43 @@ export function stepTitle(step: FlowStep, locale: Locale = "en"): string {
   }
 }
 
+/* ------------------------------ modality labels ------------------------------ */
+
+export const MODALITY_LABEL: Record<Modality, Bib> = {
+  chat: { en: "Conversational text", es: "Texto conversacional" },
+  voice: { en: "Conversational voice", es: "Voz conversacional" },
+  form: { en: "Form card", es: "Tarjeta de formulario" },
+  picture: { en: "Picture", es: "Imagen" },
+};
+
+/** The demo-wide target mix: conversational text : voice : form : picture ≈ 3.5 : 3.5 : 2 : 1. */
+export const MODALITY_MIX_TARGET: Record<Modality, number> = {
+  chat: 3.5,
+  voice: 3.5,
+  form: 2,
+  picture: 1,
+};
+
+/** Answerable question steps (special document / review cards are not modality-mixed). */
+export function isModalityQuestion(step: FlowStep): boolean {
+  return !["intro", "info", "review", "consent"].includes(step.kind);
+}
+
+/**
+ * Effective presentation for a step:
+ * - a voice-only interaction channel overrides every question to conversational voice (10 : 0 : 0 : 0);
+ * - otherwise a staff override applies, or the question's default modality.
+ */
+export function resolveModality(
+  session: IntakeSession,
+  step: FlowStep,
+  overrides: Record<string, Modality>
+): Modality {
+  if (session.voiceOnly) return "voice";
+  if (!isModalityQuestion(step)) return step.modality;
+  return overrides[step.id] ?? step.modality;
+}
+
 /* ------------------------------ patient UI copy ------------------------------ */
 
 const UI_COPY: Record<string, Bib> = {
@@ -1359,10 +1686,12 @@ const UI_COPY: Record<string, Bib> = {
   nextUp: { en: "Next up", es: "A continuación" },
   language: { en: "Language", es: "Idioma" },
   modalityForm: { en: "Form card", es: "Tarjeta de formulario" },
-  modalityChat: { en: "Conversation", es: "Conversación" },
+  modalityChat: { en: "Conversational text", es: "Texto conversacional" },
+  modalityVoice: { en: "Conversational voice", es: "Voz conversacional" },
+  modalityPicture: { en: "Picture", es: "Imagen" },
   switchModality: {
-    en: "The format switches with the question type — same record, same context.",
-    es: "El formato cambia según el tipo de pregunta: mismo registro, mismo contexto.",
+    en: "Conversation is primary (text + voice); form and picture are supplementary — same record, same context.",
+    es: "La conversación es principal (texto + voz); el formulario y la imagen son complementarios: mismo registro, mismo contexto.",
   },
   pause: { en: "Save & pause", es: "Guardar y pausar" },
   resume: { en: "Resume", es: "Reanudar" },

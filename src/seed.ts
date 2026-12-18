@@ -419,7 +419,7 @@ export function buildSeed(): SeedResult {
     s.transcript = autoTranscript(s, [
       {
         role: "system",
-        text: "Clinical intake submitted as a pending-confirmation record — not a clinical fact (T2 · V0 · A0)",
+        text: "Clinical intake submitted as a pending-confirmation record — not a clinical fact (T2 · V0 · A1)",
       },
       {
         role: "system",
@@ -482,7 +482,7 @@ export function buildSeed(): SeedResult {
     auditSeed(s, "consent", "Patient", "NPP acknowledgment signed · v2026.1 · en", ago(25));
     auditSeed(s, "consent", "Patient", "Assignment of benefits & financial policy signed · v2026.1 · en", ago(23));
     auditSeed(s, "consent", "Patient", "Consent to treatment declined · v2026.1 · en", at);
-    auditSeed(s, "gate", "IntakeMe gate", "Gate G1 closed (consent_declined) · all tracks capped at A0 · exception EX-304 opened", at);
+    auditSeed(s, "gate", "IntakeMe gate", "Gate G1 closed (consent_declined) · all tracks capped at A1 · exception EX-304 opened", at);
     sessions.push(s);
     exceptions.push({
       id: "EX-304",
@@ -765,7 +765,7 @@ export function buildSeed(): SeedResult {
     s.clinical.items = s.clinical.items.map((it) => ({ ...it, verify: "V4" }));
     s.writeBack = makeWriteBack(s, "WB-1009", "written", updated);
     s.transcript = autoTranscript(s, [
-      { role: "system", text: "Clinical intake submitted as pending-confirmation record (T2 · V0 · A0)" },
+      { role: "system", text: "Clinical intake submitted as pending-confirmation record (T2 · V0 · A1)" },
       { role: "system", text: "MA/nurse structured the record (T2 · V3 · A2)" },
       { role: "system", text: "Clinician confirmed each item (T2 · V4 · A3) → written to rooming/clinical prep (WB-1009)" },
     ]);
@@ -1133,7 +1133,7 @@ export function buildSeed(): SeedResult {
     s.transcript = autoTranscript(s, [
       {
         role: "system",
-        text: "Pre-op intake submitted as a pending-confirmation record — not a clinical fact (T3 · V0 · A0)",
+        text: "Pre-op intake submitted as a pending-confirmation record — not a clinical fact (T3 · V0 · A1)",
       },
       {
         role: "system",
@@ -1155,6 +1155,8 @@ export function buildSeed(): SeedResult {
   sessions.push(createFreshSession("established", "S-2103"));
   sessions.push(createFreshSession("consent", "S-2104"));
   sessions.push(createFreshSession("preop", "S-2105"));
+  sessions.push(createFreshSession("voice-call", "S-2106"));
+  sessions.push(createFreshSession("card-upload", "S-2107"));
 
   const suggestions: QualitySuggestion[] = [
     {
@@ -1201,4 +1203,6 @@ export const DEMO_IDS: Record<string, string> = {
   established: "S-2103",
   consent: "S-2104",
   preop: "S-2105",
+  "voice-call": "S-2106",
+  "card-upload": "S-2107",
 };
