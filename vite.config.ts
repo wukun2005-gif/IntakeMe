@@ -15,7 +15,7 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     allowedHosts: true,
-    port: 5173,
+    port: Number(process.env.PORT ?? 5173),
     strictPort: false,
     watch: {
       ignored: [
@@ -27,5 +27,5 @@ export default defineConfig({
       ],
     },
   },
-  preview: { host: "0.0.0.0", allowedHosts: true, port: 4173 },
+  preview: { host: "0.0.0.0", allowedHosts: true, port: Number(process.env.PORT ?? 4173) },
 });
